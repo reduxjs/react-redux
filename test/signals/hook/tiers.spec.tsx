@@ -16,43 +16,22 @@
  *   non-plain-object root state) build eagerly at mount
  */
 import type { UnknownAction } from '@reduxjs/toolkit'
-import { configureStore, createSlice } from '@reduxjs/toolkit'
+import { configureStore } from '@reduxjs/toolkit'
 import * as rtl from '@testing-library/react'
 import React, { useCallback, useState } from 'react'
 import { legacy_createStore as createStore } from 'redux'
 import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
 import { noStabilityCheck } from '../helpers/env'
 import { createRegistryCapture } from '../helpers/react'
+import { createCounterSlice } from '../helpers/stores'
 
 const makeStore = () => {
-  const aSlice = createSlice({
-    name: 'a',
-    initialState: { value: 0 },
-    reducers: {
-      bumpA(state) {
-        state.value++
-      },
-    },
-  })
-  const bSlice = createSlice({
-    name: 'b',
-    initialState: { value: 0 },
-    reducers: {
-      bumpB(state) {
-        state.value++
-      },
-    },
-  })
-
+  const a = createCounterSlice('a')
+  const b = createCounterSlice('b')
   const store = configureStore({
-    reducer: { a: aSlice.reducer, b: bSlice.reducer },
+    reducer: { a: a.reducer, b: b.reducer },
   })
-
-  return {
-    store,
-    bumpA: aSlice.actions.bumpA,
-    bumpB: bSlice.actions.bumpB,
-  }
+  return { store, bumpA: a.actions.increment, bumpB: b.actions.increment }
 }
 
 type AppState = ReturnType<ReturnType<typeof makeStore>['store']['getState']>

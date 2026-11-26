@@ -3,7 +3,6 @@
  * createSelectorHook. SignalProvider already accepts a `context` prop;
  * these tests verify the hook side binds to that context correctly.
  */
-import { configureStore, createSlice } from '@reduxjs/toolkit'
 import * as rtl from '@testing-library/react'
 import { createContext } from 'react'
 import { describe, expect, it, afterEach } from 'vitest'
@@ -17,31 +16,7 @@ import {
   SignalProvider,
   useSignalSelector,
 } from '../../../src/signals/index'
-
-const makeStore = (initialValue = 0) => {
-  const counterSlice = createSlice({
-    name: 'counter',
-    initialState: { value: initialValue },
-    reducers: {
-      increment: (state) => {
-        state.value += 1
-      },
-      incrementBy: (state, action: { payload: number }) => {
-        state.value += action.payload
-      },
-    },
-  })
-
-  const store = configureStore({
-    reducer: { counter: counterSlice.reducer },
-  })
-
-  return {
-    store,
-    increment: counterSlice.actions.increment,
-    incrementBy: counterSlice.actions.incrementBy,
-  }
-}
+import { makeCounterStore } from '../helpers/stores'
 
 type RootState = { counter: { value: number } }
 
@@ -61,7 +36,7 @@ describe('createSignalSelectorHook', () => {
   })
 
   it('reads from the store provided through the custom context', () => {
-    const { store } = makeStore(7)
+    const { store } = makeCounterStore(7)
 
     function Display() {
       const value = useCustomSelector((s: RootState) => s.counter.value)
@@ -78,8 +53,8 @@ describe('createSignalSelectorHook', () => {
   })
 
   it('bound and default hooks read their own stores when providers nest', () => {
-    const defaultStore = makeStore(1)
-    const customStore = makeStore(100)
+    const defaultStore = makeCounterStore(1)
+    const customStore = makeCounterStore(100)
 
     function Display() {
       const defaultValue = useSignalSelector((s: RootState) => s.counter.value)
@@ -117,8 +92,8 @@ describe('createSignalSelectorHook', () => {
   })
 
   it('dispatches to the other store do not re-render a bound-hook component', () => {
-    const defaultStore = makeStore(1)
-    const customStore = makeStore(100)
+    const defaultStore = makeCounterStore(1)
+    const customStore = makeCounterStore(100)
     let renders = 0
 
     function CustomOnly() {
@@ -149,7 +124,7 @@ describe('createSignalSelectorHook', () => {
   })
 
   it('throws when the bound context has no provider', () => {
-    const { store } = makeStore()
+    const { store } = makeCounterStore()
 
     function Display() {
       const value = useCustomSelector((s: RootState) => s.counter.value)
@@ -167,7 +142,7 @@ describe('createSignalSelectorHook', () => {
   })
 
   it('throws when the custom context was filled by a regular <Provider>', () => {
-    const { store } = makeStore()
+    const { store } = makeCounterStore()
 
     function Display() {
       const value = useCustomSelector((s: RootState) => s.counter.value)
@@ -187,7 +162,7 @@ describe('createSignalSelectorHook', () => {
     const freshHook = createSignalSelectorHook()
     expect(freshHook).not.toBe(useSignalSelector)
 
-    const { store } = makeStore(3)
+    const { store } = makeCounterStore(3)
 
     function Display() {
       const value = freshHook((s: RootState) => s.counter.value)
@@ -209,7 +184,7 @@ describe('createSignalSelectorHook', () => {
   })
 
   it('supports the options-object second argument on bound hooks', () => {
-    const { store, increment, incrementBy } = makeStore(0)
+    const { store, increment, incrementBy } = makeCounterStore(0)
     let renders = 0
 
     function Display() {

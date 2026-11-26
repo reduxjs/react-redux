@@ -13,7 +13,7 @@
  */
 import * as rtl from '@testing-library/react'
 import React from 'react'
-import { combineReducers, configureStore, createSlice } from '@reduxjs/toolkit'
+import { combineReducers, configureStore } from '@reduxjs/toolkit'
 import type { BaseQueryFn } from '@reduxjs/toolkit/query/react'
 import {
   buildCreateApi,
@@ -27,6 +27,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IS_SIGNALS } from '../helpers/env'
 import { createRegistryCapture } from '../helpers/react'
 import { EMPTY_STATS } from '../helpers/registry'
+import { createCounterSlice } from '../helpers/stores'
 
 interface Post {
   id: number
@@ -145,15 +146,7 @@ function makeApi(baseQuery: BaseQueryFn<Request, unknown, { status: number }>) {
 
 type Api = ReturnType<typeof makeApi>
 
-const counterSlice = createSlice({
-  name: 'counter',
-  initialState: { value: 0 },
-  reducers: {
-    increment(state) {
-      state.value += 1
-    },
-  },
-})
+const counterSlice = createCounterSlice('counter')
 
 function makeStore(api: Api) {
   return configureStore({

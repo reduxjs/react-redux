@@ -18,17 +18,10 @@ import { configureStore, createSlice } from '@reduxjs/toolkit'
 import * as rtl from '@testing-library/react'
 import React from 'react'
 import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
+import { createCounterSlice } from '../helpers/stores'
 
 const makeStore = () => {
-  const counterSlice = createSlice({
-    name: 'counter',
-    initialState: { value: 0 },
-    reducers: {
-      increment: (state) => {
-        state.value += 1
-      },
-    },
-  })
+  const counterSlice = createCounterSlice('counter')
 
   const todosSlice = createSlice({
     name: 'todos',
