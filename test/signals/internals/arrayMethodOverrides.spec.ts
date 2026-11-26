@@ -25,6 +25,7 @@ describe('Array method overrides on tracking proxy', () => {
       ],
       other: { data: 'test' },
     })
+  type ItemData = ReturnType<typeof createTestData>['items'][number]
 
   describe('find()', () => {
     test('returns the raw found item with an identity dependency', () => {
@@ -35,13 +36,6 @@ describe('Array method overrides on tracking proxy', () => {
       expect(getProxyPath(found)).toBeUndefined()
       expect(registry.has('items.{id:3}')).toBe(true)
       expect(registry.has('items.{id:2}')).toBe(false)
-    })
-
-    test('returns undefined when not found', () => {
-      const state = createTestData()
-      const { proxy } = trackState(state)
-      const found = proxy.items.find((item) => item.id === 999)
-      expect(found).toBeUndefined()
     })
 
     test('callback receives scan recorder, unwrap resolves raw element', () => {
@@ -111,13 +105,6 @@ describe('Array method overrides on tracking proxy', () => {
       expect(found.value).toBe(20)
       expect(found.nested.count).toBe(2)
     })
-
-    test('works with primitive arrays', () => {
-      const state = deepFreeze({ nums: [10, 20, 30, 40, 50] })
-      const { proxy } = trackState(state)
-      const found = proxy.nums.find((n) => n > 25)
-      expect(found).toBe(30)
-    })
   })
 
   describe('findLast()', () => {
@@ -136,13 +123,6 @@ describe('Array method overrides on tracking proxy', () => {
       expect(registry.has('items.{id:1}')).toBe(false)
     })
 
-    test('returns undefined when not found', () => {
-      const state = createTestData()
-      const { proxy } = trackState(state)
-      const found = proxy.items.findLast((item) => item.id === 999)
-      expect(found).toBeUndefined()
-    })
-
     test('searches from end', () => {
       const state = createTestData()
       const { proxy } = trackState(state)
@@ -157,20 +137,6 @@ describe('Array method overrides on tracking proxy', () => {
   })
 
   describe('findIndex()', () => {
-    test('returns index of found item', () => {
-      const state = createTestData()
-      const { proxy } = trackState(state)
-      const index = proxy.items.findIndex((item) => item.id === 3)
-      expect(index).toBe(2)
-    })
-
-    test('returns -1 when not found', () => {
-      const state = createTestData()
-      const { proxy } = trackState(state)
-      const index = proxy.items.findIndex((item) => item.id === 999)
-      expect(index).toBe(-1)
-    })
-
     test('does not register any element signals', () => {
       const state = createTestData()
       const { proxy, registry } = trackState(state)
@@ -206,13 +172,6 @@ describe('Array method overrides on tracking proxy', () => {
       const { proxy } = trackState(state)
       const index = proxy.items.findLastIndex((item) => item.type === 'A')
       expect(index).toBe(2)
-    })
-
-    test('returns -1 when not found', () => {
-      const state = createTestData()
-      const { proxy } = trackState(state)
-      const index = proxy.items.findLastIndex((item) => item.id === 999)
-      expect(index).toBe(-1)
     })
   })
 
@@ -258,22 +217,6 @@ describe('Array method overrides on tracking proxy', () => {
       expect(filtered[1].nested.count).toBe(5)
     })
 
-    test('multiple filters on same array work correctly', () => {
-      const state = createTestData()
-      const { proxy } = trackState(state)
-      const high = proxy.items.filter((item) => item.value > 30)
-      const low = proxy.items.filter((item) => item.value < 30)
-      expect(high).toHaveLength(2)
-      expect(low).toHaveLength(2)
-    })
-
-    test('returns empty array when nothing matches', () => {
-      const state = createTestData()
-      const { proxy } = trackState(state)
-      const filtered = proxy.items.filter((item) => item.id > 100)
-      expect(filtered).toHaveLength(0)
-    })
-
     test('callback receives correct index and array arguments', () => {
       const state = createTestData()
       const { proxy } = trackState(state)
@@ -303,31 +246,6 @@ describe('Array method overrides on tracking proxy', () => {
       const sliced = proxy.items.slice()
       expect(sliced).toEqual([...state.items])
       expect(sliced).not.toBe(state.items)
-    })
-
-    test('slice with negative indices', () => {
-      const state = createTestData()
-      const { proxy } = trackState(state)
-      const sliced = proxy.items.slice(-2)
-      expect(sliced).toHaveLength(2)
-      expect(sliced[0].id).toBe(4)
-      expect(sliced[1].id).toBe(5)
-    })
-
-    test('slice with negative start and end', () => {
-      const state = createTestData()
-      const { proxy } = trackState(state)
-      const sliced = proxy.items.slice(-3, -1)
-      expect(sliced).toHaveLength(2)
-      expect(sliced[0].id).toBe(3)
-      expect(sliced[1].id).toBe(4)
-    })
-
-    test('out-of-bounds indices are clamped', () => {
-      const state = createTestData()
-      const { proxy } = trackState(state)
-      const sliced = proxy.items.slice(-100, 100)
-      expect(sliced).toHaveLength(5)
     })
 
     test('depends on the whole array, not on each sliced element', () => {
@@ -388,19 +306,169 @@ describe('Array method overrides on tracking proxy', () => {
     })
   })
 
+  describe('results match the native method', () => {
+    test.each<[string, (items: readonly ItemData[]) => unknown, unknown]>([
+      ['some() true', (items) => items.some((item) => item.value > 40), true],
+      [
+        'some() false',
+        (items) => items.some((item) => item.value > 100),
+        false,
+      ],
+      ['every() true', (items) => items.every((item) => item.value > 0), true],
+      [
+        'every() false',
+        (items) => items.every((item) => item.value > 25),
+        false,
+      ],
+      [
+        'find() missing',
+        (items) => items.find((item) => item.id === 999),
+        undefined,
+      ],
+      [
+        'findLast() missing',
+        (items) => items.findLast((item) => item.id === 999),
+        undefined,
+      ],
+      [
+        'findIndex() found',
+        (items) => items.findIndex((item) => item.id === 3),
+        2,
+      ],
+      [
+        'findIndex() missing',
+        (items) => items.findIndex((item) => item.id === 999),
+        -1,
+      ],
+      [
+        'findLastIndex() missing',
+        (items) => items.findLastIndex((item) => item.id === 999),
+        -1,
+      ],
+      [
+        'filter() above a value',
+        (items) => items.filter((item) => item.value > 30).length,
+        2,
+      ],
+      [
+        'filter() below a value',
+        (items) => items.filter((item) => item.value < 30).length,
+        2,
+      ],
+      [
+        'filter() no matches',
+        (items) => items.filter((item) => item.id > 100),
+        [],
+      ],
+      [
+        'slice() negative start',
+        (items) => items.slice(-2).map((item) => item.id),
+        [4, 5],
+      ],
+      [
+        'slice() negative start and end',
+        (items) => items.slice(-3, -1).map((item) => item.id),
+        [3, 4],
+      ],
+      [
+        'slice() out-of-bounds indices',
+        (items) => items.slice(-100, 100).length,
+        5,
+      ],
+    ])('%s on objects', (_name, run, expected) => {
+      const { proxy } = trackState(createTestData())
+      expect(run(proxy.items)).toEqual(expected)
+    })
+
+    test.each<
+      [string, unknown[], (items: readonly unknown[]) => unknown, unknown]
+    >([
+      [
+        'find() on primitives',
+        [10, 20, 30, 40, 50],
+        (a) => a.find((n) => (n as number) > 25),
+        30,
+      ],
+      ['includes() found', [10, 20, 30, 40, 50], (a) => a.includes(30), true],
+      [
+        'includes() missing',
+        [10, 20, 30, 40, 50],
+        (a) => a.includes(99),
+        false,
+      ],
+      [
+        'includes() fromIndex past an earlier match',
+        [10, 20, 30, 20, 50],
+        (a) => a.includes(20, 2),
+        true,
+      ],
+      [
+        'includes() fromIndex after the only match',
+        [10, 20, 30, 20, 50],
+        (a) => a.includes(10, 1),
+        false,
+      ],
+      ['indexOf() found', [10, 20, 30, 40, 50], (a) => a.indexOf(30), 2],
+      ['indexOf() missing', [10, 20, 30], (a) => a.indexOf(99), -1],
+      [
+        'indexOf() first of duplicates',
+        [1, 2, 3, 2, 5],
+        (a) => a.indexOf(2),
+        1,
+      ],
+      ['indexOf() fromIndex', [1, 2, 3, 2, 5], (a) => a.indexOf(2, 2), 3],
+      [
+        'lastIndexOf() found',
+        [10, 20, 30, 20, 50],
+        (a) => a.lastIndexOf(20),
+        3,
+      ],
+      ['lastIndexOf() missing', [10, 20, 30], (a) => a.lastIndexOf(99), -1],
+      ['join() separator', [1, 2, 3, 4, 5], (a) => a.join(','), '1,2,3,4,5'],
+      [
+        'join() custom separator',
+        ['a', 'b', 'c'],
+        (a) => a.join(' - '),
+        'a - b - c',
+      ],
+      ['join() default separator', [1, 2, 3], (a) => a.join(), '1,2,3'],
+      ['toString()', [1, 2, 3], (a) => a.toString(), '1,2,3'],
+      [
+        'toLocaleString()',
+        [1, 2, 3],
+        (a) => typeof a.toLocaleString(),
+        'string',
+      ],
+      [
+        'concat() one array',
+        [1, 2, 3],
+        (a) => a.concat([4, 5]),
+        [1, 2, 3, 4, 5],
+      ],
+      [
+        'concat() several arrays',
+        [1, 2],
+        (a) => a.concat([3, 4], [5, 6]),
+        [1, 2, 3, 4, 5, 6],
+      ],
+      ['flat()', [[1, 2], [3, 4], [5]], (a) => a.flat(), [1, 2, 3, 4, 5]],
+      [
+        'flat(1)',
+        [[[1, 2]], [[3, 4]]],
+        (a) => a.flat(1),
+        [
+          [1, 2],
+          [3, 4],
+        ],
+      ],
+      ['flat(2)', [[[1, 2]], [[3, 4]]], (a) => a.flat(2), [1, 2, 3, 4]],
+    ])('%s', (_name, values, run, expected) => {
+      const { proxy } = trackState(deepFreeze({ values }))
+      expect(run(proxy.values)).toEqual(expected)
+    })
+  })
+
   describe('some()', () => {
-    test('returns true when predicate matches', () => {
-      const state = createTestData()
-      const { proxy } = trackState(state)
-      expect(proxy.items.some((item) => item.value > 40)).toBe(true)
-    })
-
-    test('returns false when no match', () => {
-      const state = createTestData()
-      const { proxy } = trackState(state)
-      expect(proxy.items.some((item) => item.value > 100)).toBe(false)
-    })
-
     test('short-circuits on first match', () => {
       const state = createTestData()
       const { proxy } = trackState(state)
@@ -431,18 +499,6 @@ describe('Array method overrides on tracking proxy', () => {
   })
 
   describe('every()', () => {
-    test('returns true when all match', () => {
-      const state = createTestData()
-      const { proxy } = trackState(state)
-      expect(proxy.items.every((item) => item.value > 0)).toBe(true)
-    })
-
-    test('returns false when some do not match', () => {
-      const state = createTestData()
-      const { proxy } = trackState(state)
-      expect(proxy.items.every((item) => item.value > 25)).toBe(false)
-    })
-
     test('short-circuits on first failure', () => {
       const state = createTestData()
       const { proxy } = trackState(state)
@@ -456,141 +512,14 @@ describe('Array method overrides on tracking proxy', () => {
     })
   })
 
-  describe('includes()', () => {
-    test('returns true for primitive values', () => {
-      const state = deepFreeze({ nums: [10, 20, 30, 40, 50] })
-      const { proxy } = trackState(state)
-      expect(proxy.nums.includes(30)).toBe(true)
-    })
-
-    test('returns false for missing primitive', () => {
-      const state = deepFreeze({ nums: [10, 20, 30, 40, 50] })
-      const { proxy } = trackState(state)
-      expect(proxy.nums.includes(99)).toBe(false)
-    })
-
-    test('works with fromIndex', () => {
-      const state = deepFreeze({ nums: [10, 20, 30, 20, 50] })
-      const { proxy } = trackState(state)
-      expect(proxy.nums.includes(20, 2)).toBe(true) // finds the 20 at index 3
-      expect(proxy.nums.includes(10, 1)).toBe(false) // 10 is before index 1
-    })
-  })
-
-  describe('indexOf()', () => {
-    test('returns index of primitive value', () => {
-      const state = deepFreeze({ nums: [10, 20, 30, 40, 50] })
-      const { proxy } = trackState(state)
-      expect(proxy.nums.indexOf(30)).toBe(2)
-    })
-
-    test('returns -1 when not found', () => {
-      const state = deepFreeze({ nums: [10, 20, 30] })
-      const { proxy } = trackState(state)
-      expect(proxy.nums.indexOf(99)).toBe(-1)
-    })
-
-    test('with fromIndex parameter', () => {
-      const state = deepFreeze({ nums: [1, 2, 3, 2, 5] })
-      const { proxy } = trackState(state)
-      expect(proxy.nums.indexOf(2)).toBe(1)
-      expect(proxy.nums.indexOf(2, 2)).toBe(3)
-    })
-  })
-
-  describe('lastIndexOf()', () => {
-    test('returns last index of primitive value', () => {
-      const state = deepFreeze({ nums: [10, 20, 30, 20, 50] })
-      const { proxy } = trackState(state)
-      expect(proxy.nums.lastIndexOf(20)).toBe(3)
-    })
-
-    test('returns -1 when not found', () => {
-      const state = deepFreeze({ nums: [10, 20, 30] })
-      const { proxy } = trackState(state)
-      expect(proxy.nums.lastIndexOf(99)).toBe(-1)
-    })
-  })
-
-  describe('join()', () => {
-    test('returns joined string with separator', () => {
-      const state = deepFreeze({ items: [1, 2, 3, 4, 5] })
-      const { proxy } = trackState(state)
-      expect(proxy.items.join(',')).toBe('1,2,3,4,5')
-    })
-
-    test('join with custom separator', () => {
-      const state = deepFreeze({ items: ['a', 'b', 'c'] })
-      const { proxy } = trackState(state)
-      expect(proxy.items.join(' - ')).toBe('a - b - c')
-    })
-
-    test('join with no separator uses comma', () => {
-      const state = deepFreeze({ items: [1, 2, 3] })
-      const { proxy } = trackState(state)
-      expect(proxy.items.join()).toBe('1,2,3')
-    })
-  })
-
-  describe('toString()', () => {
-    test('returns string representation', () => {
-      const state = deepFreeze({ items: [1, 2, 3] })
-      const { proxy } = trackState(state)
-      expect(proxy.items.toString()).toBe('1,2,3')
-    })
-  })
-
-  describe('toLocaleString()', () => {
-    test('returns locale string', () => {
-      const state = deepFreeze({ items: [1, 2, 3] })
-      const { proxy } = trackState(state)
-      // Just verify it returns a string without error
-      expect(typeof proxy.items.toLocaleString()).toBe('string')
-    })
-  })
-
   describe('concat()', () => {
-    test('returns new array with concatenated items (raw values)', () => {
-      const state = deepFreeze({ items: [1, 2, 3] })
-      const { proxy } = trackState(state)
-      const result = proxy.items.concat([4, 5])
-      expect(result).toEqual([1, 2, 3, 4, 5])
-    })
-
-    test('concat with no arguments creates shallow copy', () => {
+    test('concat with no arguments creates a shallow copy of raw values', () => {
       const state = createTestData()
       const { proxy } = trackState(state)
       const copy = proxy.items.concat()
       expect(copy).toHaveLength(5)
       expect(copy[0].id).toBe(1)
-      // Result elements are raw values, not proxies
       expect(getProxyPath(copy[0])).toBeUndefined()
-    })
-
-    test('concat with multiple arrays', () => {
-      const state = deepFreeze({ items: [1, 2] })
-      const { proxy } = trackState(state)
-      const result = proxy.items.concat([3, 4], [5, 6])
-      expect(result).toEqual([1, 2, 3, 4, 5, 6])
-    })
-  })
-
-  describe('flat()', () => {
-    test('flattens nested arrays', () => {
-      const state = deepFreeze({ items: [[1, 2], [3, 4], [5]] })
-      const { proxy } = trackState(state)
-      const result = proxy.items.flat()
-      expect(result).toEqual([1, 2, 3, 4, 5])
-    })
-
-    test('flat with depth', () => {
-      const state = deepFreeze({ items: [[[1, 2]], [[3, 4]]] })
-      const { proxy } = trackState(state)
-      expect(proxy.items.flat(1)).toEqual([
-        [1, 2],
-        [3, 4],
-      ])
-      expect(proxy.items.flat(2)).toEqual([1, 2, 3, 4])
     })
   })
 
@@ -679,31 +608,33 @@ describe('Array method overrides on tracking proxy', () => {
   })
 
   describe('Non-overridden methods (pass-through)', () => {
-    test('forEach() callbacks receive proxied values', () => {
-      const state = createTestData()
-      const { proxy } = trackState(state)
-      const values: number[] = []
-      proxy.items.forEach((item) => {
-        values.push(item.value)
-      })
-      expect(values).toEqual([10, 20, 30, 40, 50])
-    })
-
-    test('reduce() callbacks receive proxied values', () => {
-      const state = createTestData()
-      const { proxy } = trackState(state)
-      const sum = proxy.items.reduce((acc, item) => acc + item.value, 0)
-      expect(sum).toBe(150)
-    })
-
-    test('reduceRight() callbacks receive proxied values', () => {
-      const state = createTestData()
-      const { proxy } = trackState(state)
-      const ids = proxy.items.reduceRight((acc: number[], item) => {
-        acc.push(item.id)
-        return acc
-      }, [])
-      expect(ids).toEqual([5, 4, 3, 2, 1])
+    test.each<[string, (items: readonly ItemData[]) => unknown, unknown]>([
+      [
+        'forEach()',
+        (items) => {
+          const values: number[] = []
+          items.forEach((item) => values.push(item.value))
+          return values
+        },
+        [10, 20, 30, 40, 50],
+      ],
+      [
+        'reduce()',
+        (items) => items.reduce((acc, item) => acc + item.value, 0),
+        150,
+      ],
+      [
+        'reduceRight()',
+        (items) =>
+          items.reduceRight((acc: number[], item) => {
+            acc.push(item.id)
+            return acc
+          }, []),
+        [5, 4, 3, 2, 1],
+      ],
+    ])('%s callbacks read values through the proxy', (_name, run, expected) => {
+      const { proxy } = trackState(createTestData())
+      expect(run(proxy.items)).toEqual(expected)
     })
   })
 
@@ -848,42 +779,30 @@ describe('Array method overrides on tracking proxy', () => {
       expect(found!.value).toBe(40)
     })
 
-    test('array.length is not affected by overrides', () => {
-      const state = createTestData()
-      const { proxy } = trackState(state)
-      expect(proxy.items.length).toBe(5)
-    })
-
-    test('for...of iteration still works (not overridden)', () => {
-      const state = createTestData()
-      const { proxy } = trackState(state)
-      const ids: number[] = []
-      for (const item of proxy.items) {
-        ids.push(item.id)
-      }
-      expect(ids).toEqual([1, 2, 3, 4, 5])
-    })
-
-    test('spread still works', () => {
-      const state = createTestData()
-      const { proxy } = trackState(state)
-      const copy = [...proxy.items]
-      expect(copy).toHaveLength(5)
-      expect(copy[0].id).toBe(1)
-    })
-
-    test('Array.isArray still works', () => {
-      const state = createTestData()
-      const { proxy } = trackState(state)
-      expect(Array.isArray(proxy.items)).toBe(true)
-    })
-
-    test('array destructuring works', () => {
-      const state = createTestData()
-      const { proxy } = trackState(state)
-      const [first, second] = proxy.items
-      expect(first.id).toBe(1)
-      expect(second.id).toBe(2)
+    test.each<[string, (items: readonly ItemData[]) => unknown, unknown]>([
+      ['length', (items) => items.length, 5],
+      [
+        'for...of',
+        (items) => {
+          const ids: number[] = []
+          for (const item of items) ids.push(item.id)
+          return ids
+        },
+        [1, 2, 3, 4, 5],
+      ],
+      ['spread', (items) => [...items].map((item) => item.id), [1, 2, 3, 4, 5]],
+      ['Array.isArray', (items) => Array.isArray(items), true],
+      [
+        'destructuring',
+        (items) => {
+          const [first, second] = items
+          return [first.id, second.id]
+        },
+        [1, 2],
+      ],
+    ])('%s works on the proxied array', (_name, run, expected) => {
+      const { proxy } = trackState(createTestData())
+      expect(run(proxy.items)).toEqual(expected)
     })
   })
 })
@@ -976,404 +895,369 @@ describe('array method dependency tracking', () => {
     }
   }
 
-  // ─── find() with property predicate ───
-
-  it('find(x => x.done) — re-runs when matched element changes', () => {
-    let state = makeFrozenState([
-      { id: 1, text: 'a', done: false },
-      { id: 2, text: 'b', done: true },
-      { id: 3, text: 'c', done: false },
-    ])
-    const registry = createRegistry()
-
-    const {
-      computed: c,
-      getCallCount,
-      stop,
-    } = createSelectorComputed(
-      () => state,
-      (s: TodoState) => s.items.find((x) => x.done)?.text,
-      registry,
-    )
-
-    expect(c.get()).toBe('b')
-    expect(getCallCount()).toBe(1)
-
-    // Change the matched element's text — should re-run (structural sharing)
-    const prevState = state
-    state = updateItem(state, 2, { text: 'b-updated' })
-    reconcileState(prevState, state, registry, alienEngine)
-    expect(c.get()).toBe('b-updated')
-    expect(getCallCount()).toBe(2)
-
-    stop()
-  })
-
-  it('find(x => x.done) re-runs when a non-matching element becomes done', () => {
-    let state = makeFrozenState([
-      { id: 1, text: 'a', done: false },
-      { id: 2, text: 'b', done: true },
-      { id: 3, text: 'c', done: false },
-    ])
-    const registry = createRegistry()
-
-    const {
-      computed: c,
-      getCallCount,
-      stop,
-    } = createSelectorComputed(
-      () => state,
-      (s: TodoState) => s.items.find((x) => x.done)?.text,
-      registry,
-    )
-
-    expect(c.get()).toBe('b')
-    expect(getCallCount()).toBe(1)
-
-    // Item 1 becomes done — it should now be the first match.
-    // Use structural sharing: only item 1 is a new object.
-    const prevState = state
-    state = updateItem(state, 1, { done: true })
-    reconcileState(prevState, state, registry, alienEngine)
-    expect(c.get()).toBe('a') // should be 'a' now
-    expect(getCallCount()).toBe(2)
-
-    stop()
-  })
-
-  it('find(x => x.done) re-runs when a new element is added', () => {
-    let state = makeFrozenState([{ id: 1, text: 'a', done: false }])
-    const registry = createRegistry()
-
-    const {
-      computed: c,
-      getCallCount,
-      stop,
-    } = createSelectorComputed(
-      () => state,
-      (s: TodoState) => s.items.find((x) => x.done)?.text ?? 'none',
-      registry,
-    )
-
-    expect(c.get()).toBe('none')
-    expect(getCallCount()).toBe(1)
-
-    // Add a done item
-    const prevState = state
-    state = makeFrozenState([
-      { id: 1, text: 'a', done: false },
-      { id: 2, text: 'b', done: true }, // new, done
-    ])
-    reconcileState(prevState, state, registry, alienEngine)
-    expect(c.get()).toBe('b')
-    expect(getCallCount()).toBe(2)
-
-    stop()
-  })
-
-  // ─── filter() with property predicate ───
-
-  it('filter(x => x.done) — re-runs when matched element changes', () => {
-    let state = makeFrozenState([
-      { id: 1, text: 'a', done: true },
-      { id: 2, text: 'b', done: false },
-      { id: 3, text: 'c', done: true },
-    ])
-    const registry = createRegistry()
-
-    const {
-      computed: c,
-      getCallCount,
-      stop,
-    } = createSelectorComputed(
-      () => state,
-      (s: TodoState) =>
-        s.items
-          .filter((x) => x.done)
-          .map((x) => x.text)
-          .join(','),
-      registry,
-    )
-
-    expect(c.get()).toBe('a,c')
-    expect(getCallCount()).toBe(1)
-
-    // Change text of matched element (structural sharing)
-    const prevState = state
-    state = updateItem(state, 1, { text: 'a-updated' })
-    reconcileState(prevState, state, registry, alienEngine)
-    expect(c.get()).toBe('a-updated,c')
-    expect(getCallCount()).toBe(2)
-
-    stop()
-  })
-
-  it('filter(x => x.done) re-runs when a non-matching element becomes done', () => {
-    let state = makeFrozenState([
-      { id: 1, text: 'a', done: true },
-      { id: 2, text: 'b', done: false },
-      { id: 3, text: 'c', done: true },
-    ])
-    const registry = createRegistry()
-
-    const {
-      computed: c,
-      getCallCount,
-      stop,
-    } = createSelectorComputed(
-      () => state,
-      (s: TodoState) =>
-        s.items
-          .filter((x) => x.done)
-          .map((x) => x.text)
-          .join(','),
-      registry,
-    )
-
-    expect(c.get()).toBe('a,c')
-    expect(getCallCount()).toBe(1)
-
-    // Item 2 becomes done (structural sharing — only item 2 changes)
-    const prevState = state
-    state = updateItem(state, 2, { done: true })
-    reconcileState(prevState, state, registry, alienEngine)
-    expect(c.get()).toBe('a,b,c')
-    expect(getCallCount()).toBe(2)
-
-    stop()
-  })
-
-  // ─── some() / every() with property predicate ───
-
-  it('some(x => x.done) re-runs when result changes from true to false', () => {
-    let state = makeFrozenState([
-      { id: 1, text: 'a', done: false },
-      { id: 2, text: 'b', done: true },
-    ])
-    const registry = createRegistry()
-
-    const {
-      computed: c,
-      getCallCount,
-      stop,
-    } = createSelectorComputed(
-      () => state,
-      (s: TodoState) => s.items.some((x) => x.done),
-      registry,
-    )
-
-    expect(c.get()).toBe(true)
-    expect(getCallCount()).toBe(1)
-
-    // Item 2 becomes not done (structural sharing)
-    const prevState = state
-    state = updateItem(state, 2, { done: false })
-    reconcileState(prevState, state, registry, alienEngine)
-    expect(c.get()).toBe(false)
-    expect(getCallCount()).toBe(2)
-
-    stop()
-  })
-
-  it('every(x => x.done) re-runs when one element becomes not done', () => {
-    let state = makeFrozenState([
-      { id: 1, text: 'a', done: true },
-      { id: 2, text: 'b', done: true },
-    ])
-    const registry = createRegistry()
-
-    const {
-      computed: c,
-      getCallCount,
-      stop,
-    } = createSelectorComputed(
-      () => state,
-      (s: TodoState) => s.items.every((x) => x.done),
-      registry,
-    )
-
-    expect(c.get()).toBe(true)
-    expect(getCallCount()).toBe(1)
-
-    // Item 1 becomes not done (structural sharing)
-    const prevState = state
-    state = updateItem(state, 1, { done: false })
-    reconcileState(prevState, state, registry, alienEngine)
-    expect(c.get()).toBe(false)
-    expect(getCallCount()).toBe(2)
-
-    stop()
-  })
-
-  // ─── map() (NOT overridden — should track all element properties) ───
-
-  it('map(x => x.text) — tracks all elements, re-runs when any element text changes', () => {
-    let state = makeFrozenState([
-      { id: 1, text: 'a', done: false },
-      { id: 2, text: 'b', done: false },
-      { id: 3, text: 'c', done: false },
-    ])
-    const registry = createRegistry()
-
-    const {
-      computed: c,
-      getCallCount,
-      stop,
-    } = createSelectorComputed(
-      () => state,
-      (s: TodoState) => s.items.map((x) => x.text).join(','),
-      registry,
-    )
-
-    expect(c.get()).toBe('a,b,c')
-    expect(getCallCount()).toBe(1)
-
-    // Change item 3's text (structural sharing)
-    const prevState = state
-    state = updateItem(state, 3, { text: 'c-updated' })
-    reconcileState(prevState, state, registry, alienEngine)
-    expect(c.get()).toBe('a,b,c-updated')
-    expect(getCallCount()).toBe(2)
-
-    stop()
-  })
-
-  it('map(x => x.text) does not re-run when unrelated property (done) changes', () => {
-    let state = makeFrozenState([
-      { id: 1, text: 'a', done: false },
-      { id: 2, text: 'b', done: false },
-    ])
-    const registry = createRegistry()
-
-    const {
-      computed: c,
-      getCallCount,
-      stop,
-    } = createSelectorComputed(
-      () => state,
-      (s: TodoState) => s.items.map((x) => x.text).join(','),
-      registry,
-    )
-
-    expect(c.get()).toBe('a,b')
-    expect(getCallCount()).toBe(1)
-
-    // Change done but not text (structural sharing)
-    const prevState = state
-    state = updateItem(state, 1, { done: true })
-    reconcileState(prevState, state, registry, alienEngine)
-    expect(c.get()).toBe('a,b')
-    // Only `text` was read via the column signal, so changing `done` fires
-    // no tracked dependency and the selector does not re-run at all.
-    expect(getCallCount()).toBe(1)
-
-    stop()
-  })
-
-  // ─── includes/indexOf — identity methods ───
-
-  it('includes() re-runs when array structure changes', () => {
-    let state = makeFrozenState([
-      { id: 1, text: 'a', done: false },
-      { id: 2, text: 'b', done: false },
-    ])
-    const registry = createRegistry()
-    const targetItem = state.items[0] // raw ref
-
-    const {
-      computed: c,
-      getCallCount,
-      stop,
-    } = createSelectorComputed(
-      () => state,
-      (s: TodoState) => s.items.includes(targetItem as TodoItem),
-      registry,
-    )
-
-    expect(c.get()).toBe(true)
-    expect(getCallCount()).toBe(1)
-
-    // Remove item 1 from array (structural sharing: item 2 is same ref)
-    const prevState = state
-    state = Object.freeze({
-      items: Object.freeze([Object.freeze({ id: 2, text: 'b', done: false })]),
+  /**
+   * Append an item with structural sharing (existing item refs reused).
+   * @param state - Current state
+   * @param item - New item to append
+   * @returns New frozen state
+   */
+  function appendItem(state: TodoState, item: TodoItem): TodoState {
+    return Object.freeze({
+      items: Object.freeze([...state.items, Object.freeze(item)]),
     }) as TodoState
-    reconcileState(prevState, state, registry, alienEngine)
-    expect(c.get()).toBe(false)
-    expect(getCallCount()).toBe(2)
+  }
 
-    stop()
+  /**
+   * Remove an item by id with structural sharing.
+   * @param state - Current state
+   * @param id - ID of item to remove
+   * @returns New frozen state
+   */
+  function removeItem(state: TodoState, id: number): TodoState {
+    return Object.freeze({
+      items: Object.freeze(state.items.filter((i) => i.id !== id)),
+    }) as TodoState
+  }
+
+  /**
+   * Insert an item at an index with structural sharing.
+   * @param state - Current state
+   * @param index - Position to insert at
+   * @param item - New item
+   * @returns New frozen state
+   */
+  function insertItem(
+    state: TodoState,
+    index: number,
+    item: TodoItem,
+  ): TodoState {
+    const items = [...state.items]
+    items.splice(index, 0, Object.freeze(item) as TodoItem)
+    return Object.freeze({ items: Object.freeze(items) }) as TodoState
+  }
+
+  const todo = (id: number, text: string, done: boolean): TodoItem => ({
+    id,
+    text,
+    done,
   })
 
-  // ─── slice — structural ───
+  const find = (s: TodoState) => s.items.find((x) => x.done)?.text
+  const findOrNone = (s: TodoState) =>
+    s.items.find((x) => x.done)?.text ?? 'none'
+  const findIndex = (s: TodoState) => s.items.findIndex((x) => x.done)
+  const filter = (s: TodoState) =>
+    s.items
+      .filter((x) => x.done)
+      .map((x) => x.text)
+      .join(',')
+  const some = (s: TodoState) => s.items.some((x) => x.done)
+  const every = (s: TodoState) => s.items.every((x) => x.done)
+  const mapText = (s: TodoState) => s.items.map((x) => x.text).join(',')
 
-  it('slice(0, 2) re-runs when array gains elements', () => {
-    let state = makeFrozenState([{ id: 1, text: 'a', done: false }])
+  interface DependencyCase {
+    name: string
+    items: TodoItem[]
+    selector: (state: TodoState, initial: TodoState) => unknown
+    change: (state: TodoState) => TodoState
+    before: unknown
+    after: unknown
+    reruns: boolean
+  }
+
+  /**
+   * Run the selector once, apply `change`, reconcile, and check the new
+   * result and whether the selector ran again.
+   * @param testCase - The case to run
+   */
+  function runDependencyCase({
+    items,
+    selector,
+    change,
+    before,
+    after,
+    reruns,
+  }: DependencyCase) {
+    const initial = makeFrozenState(items)
+    let state = initial
     const registry = createRegistry()
-
     const {
       computed: c,
       getCallCount,
       stop,
     } = createSelectorComputed(
       () => state,
-      (s: TodoState) =>
+      (s: TodoState) => selector(s, initial),
+      registry,
+    )
+
+    expect(c.get()).toBe(before)
+    expect(getCallCount()).toBe(1)
+
+    const prevState = state
+    state = change(state)
+    reconcileState(prevState, state, registry, alienEngine)
+    expect(c.get()).toBe(after)
+    expect(getCallCount()).toBe(reruns ? 2 : 1)
+
+    stop()
+  }
+
+  // Element and property changes. `updateItem` keeps the other item refs.
+  it.each<DependencyCase>([
+    {
+      name: 'find re-runs when the matched element changes',
+      items: [todo(1, 'a', false), todo(2, 'b', true), todo(3, 'c', false)],
+      selector: find,
+      change: (s) => updateItem(s, 2, { text: 'b-updated' }),
+      before: 'b',
+      after: 'b-updated',
+      reruns: true,
+    },
+    {
+      name: 'find re-runs when a non-matching element becomes done',
+      items: [todo(1, 'a', false), todo(2, 'b', true), todo(3, 'c', false)],
+      selector: find,
+      change: (s) => updateItem(s, 1, { done: true }),
+      before: 'b',
+      after: 'a',
+      reruns: true,
+    },
+    {
+      name: 'find re-runs when a new element is added (no structural sharing)',
+      items: [todo(1, 'a', false)],
+      selector: findOrNone,
+      change: () => makeFrozenState([todo(1, 'a', false), todo(2, 'b', true)]),
+      before: 'none',
+      after: 'b',
+      reruns: true,
+    },
+    {
+      name: 'filter re-runs when a matched element changes',
+      items: [todo(1, 'a', true), todo(2, 'b', false), todo(3, 'c', true)],
+      selector: filter,
+      change: (s) => updateItem(s, 1, { text: 'a-updated' }),
+      before: 'a,c',
+      after: 'a-updated,c',
+      reruns: true,
+    },
+    {
+      name: 'filter re-runs when a non-matching element becomes done',
+      items: [todo(1, 'a', true), todo(2, 'b', false), todo(3, 'c', true)],
+      selector: filter,
+      change: (s) => updateItem(s, 2, { done: true }),
+      before: 'a,c',
+      after: 'a,b,c',
+      reruns: true,
+    },
+    {
+      name: 'some re-runs when the result changes from true to false',
+      items: [todo(1, 'a', false), todo(2, 'b', true)],
+      selector: some,
+      change: (s) => updateItem(s, 2, { done: false }),
+      before: true,
+      after: false,
+      reruns: true,
+    },
+    {
+      name: 'every re-runs when one element becomes not done',
+      items: [todo(1, 'a', true), todo(2, 'b', true)],
+      selector: every,
+      change: (s) => updateItem(s, 1, { done: false }),
+      before: true,
+      after: false,
+      reruns: true,
+    },
+    {
+      name: 'map tracks all elements and re-runs when any element text changes',
+      items: [todo(1, 'a', false), todo(2, 'b', false), todo(3, 'c', false)],
+      selector: mapText,
+      change: (s) => updateItem(s, 3, { text: 'c-updated' }),
+      before: 'a,b,c',
+      after: 'a,b,c-updated',
+      reruns: true,
+    },
+    {
+      // Only `text` was read, through the column signal, so `done` is not a dependency.
+      name: 'map does not re-run when an unread property (done) changes',
+      items: [todo(1, 'a', false), todo(2, 'b', false)],
+      selector: mapText,
+      change: (s) => updateItem(s, 1, { done: true }),
+      before: 'a,b',
+      after: 'a,b',
+      reruns: false,
+    },
+    {
+      name: 'includes re-runs when the array structure changes',
+      items: [todo(1, 'a', false), todo(2, 'b', false)],
+      selector: (s, initial) => s.items.includes(initial.items[0]),
+      change: () => makeFrozenState([todo(2, 'b', false)]),
+      before: true,
+      after: false,
+      reruns: true,
+    },
+    {
+      name: 'slice(0, 2) re-runs when the array gains elements',
+      items: [todo(1, 'a', false)],
+      selector: (s) =>
         s.items
           .slice(0, 2)
           .map((x) => x.text)
           .join(','),
-      registry,
-    )
+      change: () => makeFrozenState([todo(1, 'a', false), todo(2, 'b', false)]),
+      before: 'a',
+      after: 'a,b',
+      reruns: true,
+    },
+    {
+      name: 'slice(1, 2) re-runs when a sliced element changes',
+      items: [todo(1, 'a', false), todo(2, 'b', false)],
+      selector: (s) => s.items.slice(1, 2)[0].text,
+      change: (s) => makeFrozenState([s.items[0], todo(2, 'B', false)]),
+      before: 'b',
+      after: 'B',
+      reruns: true,
+    },
+    {
+      name: 'findIndex re-runs when an earlier element becomes done',
+      items: [todo(1, 'a', false), todo(2, 'b', true)],
+      selector: findIndex,
+      change: (s) => updateItem(s, 1, { done: true }),
+      before: 1,
+      after: 0,
+      reruns: true,
+    },
+  ])('$name', runDependencyCase)
 
-    expect(c.get()).toBe('a')
-    expect(getCallCount()).toBe(1)
+  // Structural signal matrix (append / insertOrReorder / remove).
+  // Each scan method subscribes to a specific subset of structural signals
+  // depending on whether it matched. These cases cover both the "should
+  // re-run" and "should NOT re-run" cells of the matrix.
+  it.each<DependencyCase>([
+    {
+      name: 'find (matched) does not re-run on append',
+      items: [todo(1, 'a', false), todo(2, 'b', true)],
+      selector: find,
+      change: (s) => appendItem(s, todo(3, 'c', true)),
+      before: 'b',
+      after: 'b',
+      reruns: false,
+    },
+    {
+      name: 'find (matched) does not re-run when a later element is removed',
+      items: [todo(1, 'a', false), todo(2, 'b', true), todo(3, 'c', false)],
+      selector: find,
+      change: (s) => removeItem(s, 3),
+      before: 'b',
+      after: 'b',
+      reruns: false,
+    },
+    {
+      name: 'find (matched) re-runs when a matching element is inserted before the match',
+      items: [todo(1, 'a', false), todo(3, 'c', true)],
+      selector: find,
+      change: (s) => insertItem(s, 1, todo(2, 'b', true)),
+      before: 'c',
+      after: 'b',
+      reruns: true,
+    },
+    {
+      name: 'find (matched) does not re-run when an untracked prop of a non-matched element changes',
+      items: [todo(1, 'a', false), todo(2, 'b', true)],
+      selector: find,
+      change: (s) => updateItem(s, 1, { text: 'a-changed' }),
+      before: 'b',
+      after: 'b',
+      reruns: false,
+    },
+    {
+      name: 'findIndex (matched) re-runs when an earlier element is removed (index shifts)',
+      items: [todo(1, 'a', false), todo(2, 'b', true), todo(3, 'c', false)],
+      selector: findIndex,
+      change: (s) => removeItem(s, 1),
+      before: 1,
+      after: 0,
+      reruns: true,
+    },
+    {
+      name: 'some (true) re-runs when the witness element is removed',
+      items: [todo(1, 'a', false), todo(2, 'b', true)],
+      selector: some,
+      change: (s) => removeItem(s, 2),
+      before: true,
+      after: false,
+      reruns: true,
+    },
+    {
+      name: 'some (true) does not re-run on append',
+      items: [todo(1, 'a', true)],
+      selector: some,
+      change: (s) => appendItem(s, todo(2, 'b', false)),
+      before: true,
+      after: true,
+      reruns: false,
+    },
+    {
+      name: 'every (true) re-runs on append (new element might fail predicate)',
+      items: [todo(1, 'a', true)],
+      selector: every,
+      change: (s) => appendItem(s, todo(2, 'b', false)),
+      before: true,
+      after: false,
+      reruns: true,
+    },
+    {
+      name: 'every (true) does not re-run when an element is removed',
+      items: [todo(1, 'a', true), todo(2, 'b', true)],
+      selector: every,
+      change: (s) => removeItem(s, 2),
+      before: true,
+      after: true,
+      reruns: false,
+    },
+    {
+      name: 'every (false) re-runs when the counterexample is removed',
+      items: [todo(1, 'a', true), todo(2, 'b', false)],
+      selector: every,
+      change: (s) => removeItem(s, 2),
+      before: false,
+      after: true,
+      reruns: true,
+    },
+    {
+      name: 'filter re-runs when a matching element is removed',
+      items: [todo(1, 'a', true), todo(2, 'b', false), todo(3, 'c', true)],
+      selector: filter,
+      change: (s) => removeItem(s, 3),
+      before: 'a,c',
+      after: 'a',
+      reruns: true,
+    },
+    {
+      name: 'filter re-runs on append',
+      items: [todo(1, 'a', true)],
+      selector: filter,
+      change: (s) => appendItem(s, todo(2, 'b', true)),
+      before: 'a',
+      after: 'a,b',
+      reruns: true,
+    },
+    {
+      name: 'find (missed) re-runs on append',
+      items: [todo(1, 'a', false)],
+      selector: findOrNone,
+      change: (s) => appendItem(s, todo(2, 'b', true)),
+      before: 'none',
+      after: 'b',
+      reruns: true,
+    },
+  ])('structural signal matrix: $name', runDependencyCase)
 
-    // Add element
-    const prevState = state
-    state = makeFrozenState([
-      { id: 1, text: 'a', done: false },
-      { id: 2, text: 'b', done: false },
-    ])
-    reconcileState(prevState, state, registry, alienEngine)
-    expect(c.get()).toBe('a,b')
-    expect(getCallCount()).toBe(2)
-
-    stop()
-  })
-
-  it('slice(1, 2) re-runs when a sliced element changes', () => {
-    let state = makeFrozenState([
-      { id: 1, text: 'a', done: false },
-      { id: 2, text: 'b', done: false },
-    ])
-    const registry = createRegistry()
-
-    const { computed: c, stop } = createSelectorComputed(
-      () => state,
-      (s: TodoState) => s.items.slice(1, 2)[0].text,
-      registry,
-    )
-
-    expect(c.get()).toBe('b')
-
-    const prevState = state
-    state = makeFrozenState([
-      prevState.items[0],
-      { id: 2, text: 'B', done: false },
-    ])
-    reconcileState(prevState, state, registry, alienEngine)
-    expect(c.get()).toBe('B')
-
-    stop()
-  })
-
-  // ─── findIndex — predicate, returns primitive ───
-
-  it('findIndex(x => x.done) re-runs when a different element becomes done', () => {
-    let state = makeFrozenState([
-      { id: 1, text: 'a', done: false },
-      { id: 2, text: 'b', done: true },
-    ])
+  it('primitive elements fall back to coarse array signal (any change re-runs)', () => {
+    type NumState = { nums: number[] }
+    let state = Object.freeze({
+      nums: Object.freeze([1, 2, 3]),
+    }) as NumState
     const registry = createRegistry()
 
     const {
@@ -1382,487 +1266,20 @@ describe('array method dependency tracking', () => {
       stop,
     } = createSelectorComputed(
       () => state,
-      (s: TodoState) => s.items.findIndex((x) => x.done),
+      (s: NumState) => s.nums.find((x) => x > 2),
       registry,
     )
 
-    expect(c.get()).toBe(1)
+    expect(c.get()).toBe(3)
     expect(getCallCount()).toBe(1)
 
-    // Item 1 becomes done (structural sharing — item 2 unchanged)
     const prevState = state
-    state = updateItem(state, 1, { done: true })
+    state = Object.freeze({ nums: Object.freeze([1, 2, 3, 4]) }) as NumState
     reconcileState(prevState, state, registry, alienEngine)
-    // findIndex should now return 0 since item 1 is now done (first match)
-    expect(c.get()).toBe(0)
+    expect(c.get()).toBe(3)
     expect(getCallCount()).toBe(2)
 
     stop()
-  })
-
-  // ─── Structural signal matrix (append / insertOrReorder / remove) ───
-  // Each scan method subscribes to a specific subset of structural signals
-  // depending on whether it matched. These tests verify both the "should
-  // re-run" and "should NOT re-run" cells of the matrix.
-
-  describe('structural signal matrix', () => {
-    /**
-     * Append an item with structural sharing (existing item refs reused).
-     * @param state - Current state
-     * @param item - New item to append
-     * @returns New frozen state
-     */
-    function appendItem(state: TodoState, item: TodoItem): TodoState {
-      return Object.freeze({
-        items: Object.freeze([...state.items, Object.freeze(item)]),
-      }) as TodoState
-    }
-
-    /**
-     * Remove an item by id with structural sharing.
-     * @param state - Current state
-     * @param id - ID of item to remove
-     * @returns New frozen state
-     */
-    function removeItem(state: TodoState, id: number): TodoState {
-      return Object.freeze({
-        items: Object.freeze(state.items.filter((i) => i.id !== id)),
-      }) as TodoState
-    }
-
-    /**
-     * Insert an item at an index with structural sharing.
-     * @param state - Current state
-     * @param index - Position to insert at
-     * @param item - New item
-     * @returns New frozen state
-     */
-    function insertItem(
-      state: TodoState,
-      index: number,
-      item: TodoItem,
-    ): TodoState {
-      const items = [...state.items]
-      items.splice(index, 0, Object.freeze(item) as TodoItem)
-      return Object.freeze({ items: Object.freeze(items) }) as TodoState
-    }
-
-    it('find (matched) does not re-run on append', () => {
-      let state = makeFrozenState([
-        { id: 1, text: 'a', done: false },
-        { id: 2, text: 'b', done: true },
-      ])
-      const registry = createRegistry()
-
-      const {
-        computed: c,
-        getCallCount,
-        stop,
-      } = createSelectorComputed(
-        () => state,
-        (s: TodoState) => s.items.find((x) => x.done)?.text,
-        registry,
-      )
-
-      expect(c.get()).toBe('b')
-      expect(getCallCount()).toBe(1)
-
-      // Append can never change the FIRST match — no re-run
-      const prevState = state
-      state = appendItem(state, { id: 3, text: 'c', done: true })
-      reconcileState(prevState, state, registry, alienEngine)
-      expect(c.get()).toBe('b')
-      expect(getCallCount()).toBe(1)
-
-      stop()
-    })
-
-    it('find (matched) does not re-run when a later element is removed', () => {
-      let state = makeFrozenState([
-        { id: 1, text: 'a', done: false },
-        { id: 2, text: 'b', done: true },
-        { id: 3, text: 'c', done: false },
-      ])
-      const registry = createRegistry()
-
-      const {
-        computed: c,
-        getCallCount,
-        stop,
-      } = createSelectorComputed(
-        () => state,
-        (s: TodoState) => s.items.find((x) => x.done)?.text,
-        registry,
-      )
-
-      expect(c.get()).toBe('b')
-      expect(getCallCount()).toBe(1)
-
-      // Removing a later (never-matching, never-returned) element can't
-      // change the first match — no re-run
-      const prevState = state
-      state = removeItem(state, 3)
-      reconcileState(prevState, state, registry, alienEngine)
-      expect(c.get()).toBe('b')
-      expect(getCallCount()).toBe(1)
-
-      stop()
-    })
-
-    it('find (matched) re-runs when a matching element is inserted before the match', () => {
-      let state = makeFrozenState([
-        { id: 1, text: 'a', done: false },
-        { id: 3, text: 'c', done: true },
-      ])
-      const registry = createRegistry()
-
-      const {
-        computed: c,
-        getCallCount,
-        stop,
-      } = createSelectorComputed(
-        () => state,
-        (s: TodoState) => s.items.find((x) => x.done)?.text,
-        registry,
-      )
-
-      expect(c.get()).toBe('c')
-      expect(getCallCount()).toBe(1)
-
-      // Insert a done item BEFORE the current match — new first match
-      const prevState = state
-      state = insertItem(state, 1, { id: 2, text: 'b', done: true })
-      reconcileState(prevState, state, registry, alienEngine)
-      expect(c.get()).toBe('b')
-      expect(getCallCount()).toBe(2)
-
-      stop()
-    })
-
-    it('find (matched) does not re-run when an untracked prop of a non-matched element changes', () => {
-      let state = makeFrozenState([
-        { id: 1, text: 'a', done: false },
-        { id: 2, text: 'b', done: true },
-      ])
-      const registry = createRegistry()
-
-      const {
-        computed: c,
-        getCallCount,
-        stop,
-      } = createSelectorComputed(
-        () => state,
-        (s: TodoState) => s.items.find((x) => x.done)?.text,
-        registry,
-      )
-
-      expect(c.get()).toBe('b')
-      expect(getCallCount()).toBe(1)
-
-      // Only `done` is a tracked column; `text` of a non-matched element
-      // isn't read anywhere — no re-run
-      const prevState = state
-      state = updateItem(state, 1, { text: 'a-changed' })
-      reconcileState(prevState, state, registry, alienEngine)
-      expect(c.get()).toBe('b')
-      expect(getCallCount()).toBe(1)
-
-      stop()
-    })
-
-    it('findIndex (matched) re-runs when an earlier element is removed (index shifts)', () => {
-      let state = makeFrozenState([
-        { id: 1, text: 'a', done: false },
-        { id: 2, text: 'b', done: true },
-        { id: 3, text: 'c', done: false },
-      ])
-      const registry = createRegistry()
-
-      const {
-        computed: c,
-        getCallCount,
-        stop,
-      } = createSelectorComputed(
-        () => state,
-        (s: TodoState) => s.items.findIndex((x) => x.done),
-        registry,
-      )
-
-      expect(c.get()).toBe(1)
-      expect(getCallCount()).toBe(1)
-
-      // Removing an earlier element shifts the matched index from 1 → 0
-      const prevState = state
-      state = removeItem(state, 1)
-      reconcileState(prevState, state, registry, alienEngine)
-      expect(c.get()).toBe(0)
-      expect(getCallCount()).toBe(2)
-
-      stop()
-    })
-
-    it('some (true) re-runs when the witness element is removed', () => {
-      let state = makeFrozenState([
-        { id: 1, text: 'a', done: false },
-        { id: 2, text: 'b', done: true },
-      ])
-      const registry = createRegistry()
-
-      const {
-        computed: c,
-        getCallCount,
-        stop,
-      } = createSelectorComputed(
-        () => state,
-        (s: TodoState) => s.items.some((x) => x.done),
-        registry,
-      )
-
-      expect(c.get()).toBe(true)
-      expect(getCallCount()).toBe(1)
-
-      // Removing the only done element flips some() to false
-      const prevState = state
-      state = removeItem(state, 2)
-      reconcileState(prevState, state, registry, alienEngine)
-      expect(c.get()).toBe(false)
-      expect(getCallCount()).toBe(2)
-
-      stop()
-    })
-
-    it('some (true) does not re-run on append', () => {
-      let state = makeFrozenState([{ id: 1, text: 'a', done: true }])
-      const registry = createRegistry()
-
-      const {
-        computed: c,
-        getCallCount,
-        stop,
-      } = createSelectorComputed(
-        () => state,
-        (s: TodoState) => s.items.some((x) => x.done),
-        registry,
-      )
-
-      expect(c.get()).toBe(true)
-      expect(getCallCount()).toBe(1)
-
-      // Appends can never flip some() from true to false — no re-run
-      const prevState = state
-      state = appendItem(state, { id: 2, text: 'b', done: false })
-      reconcileState(prevState, state, registry, alienEngine)
-      expect(c.get()).toBe(true)
-      expect(getCallCount()).toBe(1)
-
-      stop()
-    })
-
-    it('every (true) re-runs on append (new element might fail predicate)', () => {
-      let state = makeFrozenState([{ id: 1, text: 'a', done: true }])
-      const registry = createRegistry()
-
-      const {
-        computed: c,
-        getCallCount,
-        stop,
-      } = createSelectorComputed(
-        () => state,
-        (s: TodoState) => s.items.every((x) => x.done),
-        registry,
-      )
-
-      expect(c.get()).toBe(true)
-      expect(getCallCount()).toBe(1)
-
-      const prevState = state
-      state = appendItem(state, { id: 2, text: 'b', done: false })
-      reconcileState(prevState, state, registry, alienEngine)
-      expect(c.get()).toBe(false)
-      expect(getCallCount()).toBe(2)
-
-      stop()
-    })
-
-    it('every (true) does not re-run when an element is removed', () => {
-      let state = makeFrozenState([
-        { id: 1, text: 'a', done: true },
-        { id: 2, text: 'b', done: true },
-      ])
-      const registry = createRegistry()
-
-      const {
-        computed: c,
-        getCallCount,
-        stop,
-      } = createSelectorComputed(
-        () => state,
-        (s: TodoState) => s.items.every((x) => x.done),
-        registry,
-      )
-
-      expect(c.get()).toBe(true)
-      expect(getCallCount()).toBe(1)
-
-      // Removing an element can't flip every() from true to false — no re-run
-      const prevState = state
-      state = removeItem(state, 2)
-      reconcileState(prevState, state, registry, alienEngine)
-      expect(c.get()).toBe(true)
-      expect(getCallCount()).toBe(1)
-
-      stop()
-    })
-
-    it('every (false) re-runs when the counterexample is removed', () => {
-      let state = makeFrozenState([
-        { id: 1, text: 'a', done: true },
-        { id: 2, text: 'b', done: false },
-      ])
-      const registry = createRegistry()
-
-      const {
-        computed: c,
-        getCallCount,
-        stop,
-      } = createSelectorComputed(
-        () => state,
-        (s: TodoState) => s.items.every((x) => x.done),
-        registry,
-      )
-
-      expect(c.get()).toBe(false)
-      expect(getCallCount()).toBe(1)
-
-      // Removing the only not-done element flips every() to true
-      const prevState = state
-      state = removeItem(state, 2)
-      reconcileState(prevState, state, registry, alienEngine)
-      expect(c.get()).toBe(true)
-      expect(getCallCount()).toBe(2)
-
-      stop()
-    })
-
-    it('filter re-runs when a matching element is removed', () => {
-      let state = makeFrozenState([
-        { id: 1, text: 'a', done: true },
-        { id: 2, text: 'b', done: false },
-        { id: 3, text: 'c', done: true },
-      ])
-      const registry = createRegistry()
-
-      const {
-        computed: c,
-        getCallCount,
-        stop,
-      } = createSelectorComputed(
-        () => state,
-        (s: TodoState) =>
-          s.items
-            .filter((x) => x.done)
-            .map((x) => x.text)
-            .join(','),
-        registry,
-      )
-
-      expect(c.get()).toBe('a,c')
-      expect(getCallCount()).toBe(1)
-
-      const prevState = state
-      state = removeItem(state, 3)
-      reconcileState(prevState, state, registry, alienEngine)
-      expect(c.get()).toBe('a')
-      expect(getCallCount()).toBe(2)
-
-      stop()
-    })
-
-    it('filter re-runs on append', () => {
-      let state = makeFrozenState([{ id: 1, text: 'a', done: true }])
-      const registry = createRegistry()
-
-      const {
-        computed: c,
-        getCallCount,
-        stop,
-      } = createSelectorComputed(
-        () => state,
-        (s: TodoState) =>
-          s.items
-            .filter((x) => x.done)
-            .map((x) => x.text)
-            .join(','),
-        registry,
-      )
-
-      expect(c.get()).toBe('a')
-      expect(getCallCount()).toBe(1)
-
-      const prevState = state
-      state = appendItem(state, { id: 2, text: 'b', done: true })
-      reconcileState(prevState, state, registry, alienEngine)
-      expect(c.get()).toBe('a,b')
-      expect(getCallCount()).toBe(2)
-
-      stop()
-    })
-
-    it('find (missed) re-runs on append', () => {
-      let state = makeFrozenState([{ id: 1, text: 'a', done: false }])
-      const registry = createRegistry()
-
-      const {
-        computed: c,
-        getCallCount,
-        stop,
-      } = createSelectorComputed(
-        () => state,
-        (s: TodoState) => s.items.find((x) => x.done)?.text ?? 'none',
-        registry,
-      )
-
-      expect(c.get()).toBe('none')
-      expect(getCallCount()).toBe(1)
-
-      const prevState = state
-      state = appendItem(state, { id: 2, text: 'b', done: true })
-      reconcileState(prevState, state, registry, alienEngine)
-      expect(c.get()).toBe('b')
-      expect(getCallCount()).toBe(2)
-
-      stop()
-    })
-
-    it('primitive elements fall back to coarse array signal (any change re-runs)', () => {
-      type NumState = { nums: number[] }
-      let state = Object.freeze({
-        nums: Object.freeze([1, 2, 3]),
-      }) as NumState
-      const registry = createRegistry()
-
-      const {
-        computed: c,
-        getCallCount,
-        stop,
-      } = createSelectorComputed(
-        () => state,
-        (s: NumState) => s.nums.find((x) => x > 2),
-        registry,
-      )
-
-      expect(c.get()).toBe(3)
-      expect(getCallCount()).toBe(1)
-
-      // Primitive scans use the coarse array signal — any array change re-runs
-      const prevState = state
-      state = Object.freeze({ nums: Object.freeze([1, 2, 3, 4]) }) as NumState
-      reconcileState(prevState, state, registry, alienEngine)
-      expect(c.get()).toBe(3)
-      expect(getCallCount()).toBe(2)
-
-      stop()
-    })
   })
 })
 
