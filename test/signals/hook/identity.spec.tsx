@@ -640,7 +640,7 @@ describe('object identity comparison in selectors', () => {
   // ==========================================================================
 
   describe('selective re-execution with identity selectors', () => {
-    it('identity selector keeps the right result when an unrelated field changes', () => {
+    it('identity selector does not re-run when an unrelated field changes', () => {
       let identitySelectorCalls = 0
       let unrelatedSelectorCalls = 0
 
@@ -668,30 +668,31 @@ describe('object identity comparison in selectors', () => {
         </SignalProvider>,
       )
 
-      const identityCallsAfterMount = identitySelectorCalls
-      const unrelatedCallsAfterMount = unrelatedSelectorCalls
-
-      // Update items[0].name — only the unrelated selector should re-run
+      // The first dispatch runs both selectors in the coarse tier and
+      // promotes them to path tracking.
       rtl.act(() => {
         store.dispatch(
           identitySlice.actions.updateItemName({ index: 0, name: 'AlphaV2' }),
         )
       })
 
-      expect(unrelatedSelectorCalls).toBeGreaterThan(unrelatedCallsAfterMount)
-      // draft and published did not change. Whether the identity selector
-      // re-runs here is only logged; the assertion is on its result.
-      const identityRan = identitySelectorCalls > identityCallsAfterMount
+      const identityCallsAfterWarmUp = identitySelectorCalls
+      const unrelatedCallsAfterWarmUp = unrelatedSelectorCalls
 
-      // Whether or not it re-ran, the result should be correct
+      rtl.act(() => {
+        store.dispatch(
+          identitySlice.actions.updateItemName({ index: 0, name: 'AlphaV3' }),
+        )
+      })
+
+      expect(unrelatedSelectorCalls).toBeGreaterThan(unrelatedCallsAfterWarmUp)
+      expect(identitySelectorCalls).toBe(identityCallsAfterWarmUp)
       expect(
         document.querySelector('[data-testid="identity"]')!.textContent,
       ).toBe('true')
-
-      // Log for analysis
-      console.log(
-        `Identity selector re-ran on unrelated change: ${identityRan}`,
-      )
+      expect(
+        document.querySelector('[data-testid="unrelated"]')!.textContent,
+      ).toBe('AlphaV3')
     })
 
     it('identity selector re-runs when a compared reference changes', () => {
