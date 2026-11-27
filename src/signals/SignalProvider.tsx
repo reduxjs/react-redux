@@ -10,6 +10,7 @@ import type { SignalContextValue } from './context'
 import { createPathSignalRegistry } from './pathSignalRegistry'
 import { reconcileState } from './diff'
 import { alienEngine } from './engine'
+import { counters } from './counters'
 import { readPromotionPolicy } from './promotionPolicy'
 
 export interface SignalProviderProps<
@@ -98,6 +99,7 @@ export function SignalProvider<
       // unregister themselves from the index inside onCoarseHit.
       if (prev !== next) {
         signalState.promotion.promotedThisDispatch = 0
+        if (counters !== null) counters.dispatches++
         const hits = registry.segmentIndex.collect(changedRootKeys)
         for (let i = 0; i < hits.length; i++) {
           hits[i].onCoarseHit()

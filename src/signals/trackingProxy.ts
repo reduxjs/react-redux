@@ -9,6 +9,7 @@ import {
   isOverriddenArrayMethod,
   createArrayMethodInterceptor,
 } from './arrayMethodOverrides'
+import { counters } from './counters'
 import { throwStateMutationError } from './mutationError'
 import type { PathSignalRegistry } from './pathSignalRegistry'
 import { isObjectOrArray, isPlainObject } from './objects'
@@ -245,6 +246,11 @@ export function createTrackingProxy<T extends object>(
   // The memo is scoped by the evaluation epoch: cached proxies outlive the
   // evaluation that created them, and a stale hit on a later evaluation
   // would silently drop the dependency.
+  if (counters !== null) {
+    if (isRoot) counters.rootProxies++
+    else counters.childProxies++
+  }
+
   let lastEpoch = -1
   let lastProp: string | undefined
   let lastValue: unknown

@@ -21,6 +21,7 @@ import { computed, effect, signal } from './reactiveSystem'
 import { untrackResult } from './untrack'
 import { isPlainObject } from './objects'
 import { DEFAULT_PROMOTE_AFTER } from './promotionPolicy'
+import { counters } from './counters'
 import type { PromotionPolicy } from './promotionPolicy'
 
 const { useRef, useMemo, useSyncExternalStore, useDebugValue } = React
@@ -320,6 +321,7 @@ const useSignalSelectorImpl = <S, R>(
       try {
         const state = store.getState() as S & object
         lastSnapshotState = state
+        if (counters !== null) counters.trackedEvals++
 
         const leafTracker = createLeafTracker()
         registry.evaluation.tracker = leafTracker
@@ -417,6 +419,7 @@ const useSignalSelectorImpl = <S, R>(
     // signals. Throws propagate to the caller — mount render / selector
     // swap, stock parity. Returns whether the selected value changed.
     const probe = (state: S & object): boolean => {
+      if (counters !== null) counters.probeEvals++
       const { proxy, record } = createProbeProxy(state)
       const value = currentSelector(proxy as S)
       if (process.env.NODE_ENV !== 'production') {
@@ -493,6 +496,7 @@ const useSignalSelectorImpl = <S, R>(
     // stay coarse and try again on their next hit.
     const onCoarseHit = (): void => {
       if (built || notifyReact === null) return
+      if (counters !== null) counters.coarseHits++
       const state = store.getState()
       if (promotion.promoteAfter === 0 || !isPlainObject(state)) {
         // A non-plain root can't be probed; build the deep tier, as
@@ -503,6 +507,10 @@ const useSignalSelectorImpl = <S, R>(
       const counted = unchangedHits >= promotion.promoteAfter
       const ready =
         counted && promotion.promotedThisDispatch < promotion.promoteCap
+      if (counters !== null) {
+        counters.coarseReruns++
+        if (counted && !ready) counters.promotionsCapped++
+      }
       const outcome = rerunCoarse(state as S & object)
       if (outcome === 'threw') return
       if (ready) {
@@ -524,6 +532,7 @@ const useSignalSelectorImpl = <S, R>(
         coarseSub = null
       }
       built = true
+      if (counters !== null) counters.promotions++
       attachEffect()
       // The effect's first run evaluated the computed (isFirst skip);
       // this read returns the cached value.
@@ -636,6 +645,7 @@ const useSignalSelectorImpl = <S, R>(
       const state = store.getState()
       if (state !== lastSnapshotState) {
         lastSnapshotState = state
+        if (counters !== null) counters.rawEvals++
         adopt(untrackResult(currentSelector(state as S)))
       }
       return currentResult
@@ -644,6 +654,7 @@ const useSignalSelectorImpl = <S, R>(
     return {
       subscribe(onStoreChange: () => void): () => void {
         notifyReact = onStoreChange
+        if (counters !== null) counters.hooksMounted++
 
         if (!built) {
           // A dispatch may have landed between render (probe) and
@@ -696,6 +707,7 @@ const useSignalSelectorImpl = <S, R>(
 
         return () => {
           notifyReact = null
+          if (counters !== null) counters.hooksUnmounted++
           if (coarseSub !== null) {
             registry.segmentIndex.unregister(coarseSub)
             coarseSub = null

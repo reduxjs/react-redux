@@ -1,4 +1,5 @@
 import { encodePathSegment, findKeyField } from './arrayKeys'
+import { counters } from './counters'
 import { createSegmentIndex } from './segmentIndex'
 import type { SegmentIndex } from './segmentIndex'
 import { isObjectOrArray } from './objects'
@@ -558,6 +559,7 @@ export function createPathSignalRegistry(
         // Passing the registry as owner is what makes the signal call
         // back into `release` when its last subscriber goes away.
         sig = engine.signal(initialValue, registry, pathKey)
+        if (counters !== null) counters.signalsCreated++
         signals.set(pathKey, sig)
         addToChildIndex(pathKey)
         // If ensurePrefix was called first, prefixes are already counted
@@ -630,6 +632,7 @@ export function createPathSignalRegistry(
           // selector against real state.
           sig.set(PRUNED)
           signals.delete(key)
+          if (counters !== null) counters.signalsReleased++
           if (arrays.size !== 0) forgetArraySignal(key)
           decrementPrefixes(prefixCounts, key)
         } else if (prefixOnlyPaths.has(key)) {
@@ -647,6 +650,7 @@ export function createPathSignalRegistry(
       if (signals.get(pathKey) !== node) return
 
       signals.delete(pathKey)
+      if (counters !== null) counters.signalsReleased++
 
       // Otherwise diffArray keeps shallow-comparing a column, or
       // classifying changes for a structure kind, that nobody reads.
