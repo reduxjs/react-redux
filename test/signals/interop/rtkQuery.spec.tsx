@@ -24,7 +24,7 @@ import { Provider, useSelector } from 'react-redux'
 import { useDispatch, useStore } from '../../../src/index'
 import { unwrap } from '../../../src/signals/proxyIdentity'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { IS_SIGNALS } from '../helpers/env'
+import { IS_SIGNALS, promoteOnFirstHit } from '../helpers/env'
 import { createRegistryCapture } from '../helpers/react'
 import { EMPTY_STATS } from '../helpers/registry'
 import { createCounterSlice } from '../helpers/stores'
@@ -256,6 +256,8 @@ async function dispatchAndSettle(dispatch: () => unknown) {
   })
   await settle()
 }
+
+promoteOnFirstHit()
 
 describe('RTK Query with reactHooksModule({ hooks: { useSelector } })', () => {
   it('fetches on mount and re-renders once per phase (pending, fulfilled)', async () => {

@@ -20,6 +20,8 @@ import { getProxyPath } from './proxyIdentity'
 import { computed, effect, signal } from './reactiveSystem'
 import { untrackResult } from './untrack'
 import { isPlainObject } from './objects'
+import { DEFAULT_PROMOTE_AFTER } from './promotionPolicy'
+import type { PromotionPolicy } from './promotionPolicy'
 
 const { useRef, useMemo, useSyncExternalStore, useDebugValue } = React
 
@@ -30,6 +32,20 @@ const refEquality: EqualityFn<any> = Object.is
 // keeps propagating to the effect — returning the previous result would
 // cut off propagation and React would never be notified of the error.
 const SELECTOR_THREW = Symbol('selector threw') as unknown
+
+// For a context value not built by <SignalProvider>. No cap, so the
+// shared dispatch counter is never consulted.
+const DEFAULT_PROMOTION: PromotionPolicy = {
+  promoteAfter: DEFAULT_PROMOTE_AFTER,
+  promoteCap: Infinity,
+  promotedThisDispatch: 0,
+}
+
+const sameSegments = (a: Set<string>, b: Set<string>): boolean => {
+  if (a.size !== b.size) return false
+  for (const seg of a) if (!b.has(seg)) return false
+  return true
+}
 
 /**
  * A React hook that selects state from a Redux store using signal-based
@@ -132,6 +148,9 @@ const useSignalSelectorImpl = <S, R>(
     // Freshness cache for getServerSnapshot, keyed on the serverState ref.
     let lastServerState: unknown = null
     let serverResult: R
+    const promotion = reduxContext.promotion ?? DEFAULT_PROMOTION
+    // Coarse hits whose re-run left the result unchanged.
+    let unchangedHits = 0
 
     // Adopt a freshly computed value unless the user's equality function
     // says it matches the current one. Keeping the PREVIOUS reference for
@@ -199,17 +218,7 @@ const useSignalSelectorImpl = <S, R>(
         // selector swaps); the old registration stays until a working
         // closure lands.
         probe(state as S & object)
-        if (coarseSub !== null) {
-          registry.segmentIndex.unregister(coarseSub)
-          coarseSub = {
-            // Ungateable after the swap (returns root / enumerates keys):
-            // the deep effect can't be attached during render, so
-            // register a wildcard — the next root change promotes it.
-            segments: ungateable ? null : probeSegments,
-            onCoarseHit,
-          }
-          registry.segmentIndex.register(coarseSub)
-        }
+        reregisterCoarse()
         // Not subscribed yet: subscribe() handles registration (and the
         // eager build for ungateable footprints).
       } else {
@@ -406,8 +415,8 @@ const useSignalSelectorImpl = <S, R>(
     // seeds currentResult and records the coarse footprint (which
     // top-level keys it read) without building tracking proxies or path
     // signals. Throws propagate to the caller — mount render / selector
-    // swap, stock parity.
-    const probe = (state: S & object): void => {
+    // swap, stock parity. Returns whether the selected value changed.
+    const probe = (state: S & object): boolean => {
       const { proxy, record } = createProbeProxy(state)
       const value = currentSelector(proxy as S)
       if (process.env.NODE_ENV !== 'production') {
@@ -415,20 +424,101 @@ const useSignalSelectorImpl = <S, R>(
       }
       // A re-probe after a render-phase selector swap keeps the previous
       // reference for equal-but-new results.
-      adopt(untrackResult(value))
+      const changed = adopt(untrackResult(value))
       probeSegments = record.segments
       ungateable = record.segments.size === 0 || record.enumerated
       probedState = state
       lastSnapshotState = state
+      return changed
     }
 
-    // Promotion: a dispatch changed one of this hook's root segments.
-    // Build the deep tier — evaluate the computed (creating tracking
-    // proxies and path signals), attach the driving effect, and notify
-    // React if the value actually changed. Runs synchronously inside
-    // the Provider's onStateChange, before notifyNestedSubs.
+    // Swap the segment-index registration for the current probe
+    // footprint. An ungateable footprint (returns root / enumerates
+    // keys) registers a wildcard, hit on every root change.
+    const reregisterCoarse = (): void => {
+      if (coarseSub === null) return
+      registry.segmentIndex.unregister(coarseSub)
+      coarseSub = {
+        segments: ungateable ? null : probeSegments,
+        onCoarseHit,
+      }
+      registry.segmentIndex.register(coarseSub)
+    }
+
+    // Coarse wake without promotion: re-run the selector through a fresh
+    // probe against current state, adopt the result, and notify React
+    // only if it changed. This is the work stock useSelector does per
+    // dispatch, plus refreshing the footprint — a selector's top-level
+    // reads can depend on state (`s => s.flag ? s.a : s.b`). A throw
+    // can't escape here (it would skip the remaining subscribers), so
+    // invalidate the snapshot cache and notify: getSnapshot re-runs the
+    // selector during render and surfaces or dissolves the error.
+    // The caller checks that the root is a plain object (probeable).
+    const rerunCoarse = (state: S & object): 'changed' | 'unchanged' | 'threw' => {
+      const prevSegments = probeSegments
+      const prevUngateable = ungateable
+      let changed: boolean
+      try {
+        changed = probe(state)
+      } catch {
+        lastSnapshotState = null
+        notifyReact?.()
+        return 'threw'
+      }
+      if (
+        ungateable !== prevUngateable ||
+        !sameSegments(prevSegments, probeSegments)
+      ) {
+        reregisterCoarse()
+      }
+      if (changed) {
+        notifyReact?.()
+        return 'changed'
+      }
+      return 'unchanged'
+    }
+
+    // A dispatch changed one of this hook's root segments. Runs
+    // synchronously inside the Provider's onStateChange, before
+    // notifyNestedSubs.
+    //
+    // The hook re-runs its selector through a probe (the work stock
+    // useSelector does per dispatch) and builds the deep tier only after
+    // `promoteAfter` earlier hits left the result unchanged — the case
+    // where fine-grained tracking would have skipped the selector run. A
+    // hook hit once and then unmounted (a screen switch) never pays for
+    // tracking proxies and path signals. The count is checked before this
+    // hit's re-run, so promotion always follows at least `promoteAfter`
+    // re-runs. At most `promoteCap` hooks promote per dispatch; the rest
+    // stay coarse and try again on their next hit.
     const onCoarseHit = (): void => {
       if (built || notifyReact === null) return
+      const state = store.getState()
+      if (promotion.promoteAfter === 0 || !isPlainObject(state)) {
+        // A non-plain root can't be probed; build the deep tier, as
+        // subscribe() does for one.
+        promote(false)
+        return
+      }
+      const counted = unchangedHits >= promotion.promoteAfter
+      const ready =
+        counted && promotion.promotedThisDispatch < promotion.promoteCap
+      const outcome = rerunCoarse(state as S & object)
+      if (outcome === 'threw') return
+      if (ready) {
+        promotion.promotedThisDispatch++
+        promote(true)
+      } else if (outcome === 'unchanged') {
+        unchangedHits++
+      }
+    }
+
+    // Promotion: build the deep tier — evaluate the computed (creating
+    // tracking proxies and path signals), attach the driving effect, and
+    // notify React if the value actually changed. `afterProbe` means a
+    // probe re-run just computed currentResult against this same state
+    // and already notified React if it changed.
+    const promote = (afterProbe: boolean): void => {
       if (coarseSub !== null) {
         registry.segmentIndex.unregister(coarseSub)
         coarseSub = null
@@ -444,8 +534,43 @@ const useSignalSelectorImpl = <S, R>(
         notifyReact?.()
         return
       }
+      // The tracked result may be a new reference for an unchanged
+      // selection (see probeResultUnchanged); the probe's result is
+      // already current, so keep it.
+      if (afterProbe) return
+      if (
+        hasResult &&
+        typeof newValue === 'object' &&
+        newValue !== null &&
+        !equalityFnRef.current(currentResult, newValue) &&
+        probeResultUnchanged()
+      ) {
+        return
+      }
       if (adopt(newValue)) {
         notifyReact?.()
+      }
+    }
+
+    // The tracked evaluation at promotion passes tracking proxies into the
+    // selector, so a memoized selector (a per-instance Reselect selector)
+    // sees new input references, misses its cache and returns a new
+    // reference even though nothing it reads changed. Before notifying,
+    // re-run the selector through a probe proxy, the same kind of input
+    // the coarse tier used: its memo cache still holds the entry from the
+    // last probe, so this is cheap, and an equal result means the hook
+    // keeps its current value and React is not notified. (Dev builds wrap
+    // nested objects in cached write guards, so raw state would miss that
+    // cache entry.) A throw here defers to the tracked result.
+    const probeResultUnchanged = (): boolean => {
+      const state = store.getState()
+      if (!isPlainObject(state)) return false
+      try {
+        const { proxy } = createProbeProxy(state)
+        const raw = untrackResult(currentSelector(proxy as S))
+        return equalityFnRef.current(currentResult, raw)
+      } catch {
+        return false
       }
     }
 

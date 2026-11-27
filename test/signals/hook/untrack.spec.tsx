@@ -10,6 +10,7 @@
  * Unit tests for untrackResult itself live in
  * internals/untrackResult.spec.ts.
  */
+import { promoteOnFirstHit } from '../helpers/env'
 import { configureStore, createSlice } from '@reduxjs/toolkit'
 import * as rtl from '@testing-library/react'
 import * as React from 'react'
@@ -79,6 +80,8 @@ function renderWithCapture<R>(
   )
   return captured
 }
+
+promoteOnFirstHit()
 
 describe('untrack at the hook boundary', () => {
   it('a selector returning a state object yields the raw object, === to store state', () => {

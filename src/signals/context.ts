@@ -3,12 +3,15 @@ import { React } from '../utils/react'
 import type { ReactReduxContextValue } from '../components/Context'
 import { ReactReduxContext } from '../components/Context'
 import type { PathSignalRegistry } from './pathSignalRegistry'
+import type { PromotionPolicy } from './promotionPolicy'
 
 export interface SignalContextValue<
   SS = any,
   A extends Action<string> = UnknownAction,
 > extends ReactReduxContextValue<SS, A> {
   registry: PathSignalRegistry
+  /** When coarse-tier hooks build their deep tier. One per store. */
+  promotion?: PromotionPolicy
 }
 
 export { ReactReduxContext }

@@ -8,6 +8,7 @@ import {
   type PayloadAction,
 } from '@reduxjs/toolkit'
 import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
+import { promoteOnFirstHit } from '../helpers/env'
 import { ErrorBoundary } from '../helpers/react'
 
 // ============================================================================
@@ -1086,42 +1087,46 @@ describe('useSignalSelector inside React rendering', () => {
       expect(selectorRuns).toBe(runsBefore + 1)
     })
 
-    it('drops a dependency that an early return stops reading', () => {
-      let selectorRuns = 0
-      function Value() {
-        const value = useSignalSelector((s: TestState) => {
-          selectorRuns++
-          if (s.settings.theme === 'light') return 'light mode'
-          return `${s.settings.theme}/${s.settings.fontSize}`
+    describe('after promotion on the first hit', () => {
+      promoteOnFirstHit()
+
+      it('drops a dependency that an early return stops reading', () => {
+        let selectorRuns = 0
+        function Value() {
+          const value = useSignalSelector((s: TestState) => {
+            selectorRuns++
+            if (s.settings.theme === 'light') return 'light mode'
+            return `${s.settings.theme}/${s.settings.fontSize}`
+          })
+          return <div data-testid="value">{value}</div>
+        }
+
+        const { getByTestId } = rtl.render(
+          <SignalProvider store={store}>
+            <Value />
+          </SignalProvider>,
+        )
+        expect(getByTestId('value').textContent).toBe('dark/12')
+
+        rtl.act(() => {
+          store.dispatch(settingsSlice.actions.setFontSize(14))
         })
-        return <div data-testid="value">{value}</div>
-      }
+        expect(getByTestId('value').textContent).toBe('dark/14')
 
-      const { getByTestId } = rtl.render(
-        <SignalProvider store={store}>
-          <Value />
-        </SignalProvider>,
-      )
-      expect(getByTestId('value').textContent).toBe('dark/12')
+        rtl.act(() => {
+          store.dispatch(settingsSlice.actions.setTheme('light'))
+        })
+        expect(getByTestId('value').textContent).toBe('light mode')
 
-      rtl.act(() => {
-        store.dispatch(settingsSlice.actions.setFontSize(14))
+        // fontSize is no longer read past the early return, so changing it
+        // must not evaluate the selector at all.
+        const runsBefore = selectorRuns
+        rtl.act(() => {
+          store.dispatch(settingsSlice.actions.setFontSize(16))
+        })
+        expect(getByTestId('value').textContent).toBe('light mode')
+        expect(selectorRuns).toBe(runsBefore)
       })
-      expect(getByTestId('value').textContent).toBe('dark/14')
-
-      rtl.act(() => {
-        store.dispatch(settingsSlice.actions.setTheme('light'))
-      })
-      expect(getByTestId('value').textContent).toBe('light mode')
-
-      // fontSize is no longer read past the early return, so changing it
-      // must not evaluate the selector at all.
-      const runsBefore = selectorRuns
-      rtl.act(() => {
-        store.dispatch(settingsSlice.actions.setFontSize(16))
-      })
-      expect(getByTestId('value').textContent).toBe('light mode')
-      expect(selectorRuns).toBe(runsBefore)
     })
   })
 })

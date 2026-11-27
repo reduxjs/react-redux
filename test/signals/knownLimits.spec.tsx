@@ -21,7 +21,7 @@ import {
   unwrap,
   useSignalSelector,
 } from '../../src/signals/index'
-import { noStabilityCheck } from './helpers/env'
+import { noStabilityCheck, promoteOnFirstHit } from './helpers/env'
 import { promoteToDeepTier, renderSignalSelector } from './helpers/react'
 import { createRegistry } from './helpers/registry'
 import { alienEngine } from '../../src/signals/engine'
@@ -35,6 +35,8 @@ import { untrackResult } from '../../src/signals/untrack'
 
 const isTrackingProxy = (v: unknown) =>
   v !== null && typeof v === 'object' && getProxyPath(v) !== undefined
+
+promoteOnFirstHit()
 
 describe('the root state must be a plain object', () => {
   it('a Map root throws on mount instead of falling back untracked', () => {

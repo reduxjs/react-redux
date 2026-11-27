@@ -19,6 +19,7 @@
  * hazards. If we add a dev-mode "slice is not diffable / appears mutated"
  * warning later, these are the scenarios it must cover.
  */
+import { promoteOnFirstHit } from '../helpers/env'
 import * as rtl from '@testing-library/react'
 import React from 'react'
 import type { Reducer, Store } from 'redux'
@@ -27,6 +28,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
 import { createTrackingProxy } from '../../../src/signals/trackingProxy'
 import { createRegistry } from '../helpers/registry'
+
+promoteOnFirstHit()
 
 describe('in-place mutation (mutable slices)', () => {
   interface MutState {

@@ -21,7 +21,7 @@ import * as rtl from '@testing-library/react'
 import React, { useCallback, useState } from 'react'
 import { legacy_createStore as createStore } from 'redux'
 import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
-import { noStabilityCheck } from '../helpers/env'
+import { noStabilityCheck, promoteOnFirstHit } from '../helpers/env'
 import { createRegistryCapture } from '../helpers/react'
 import { createCounterSlice } from '../helpers/stores'
 
@@ -39,6 +39,8 @@ type AppState = ReturnType<ReturnType<typeof makeStore>['store']['getState']>
 afterEach(() => {
   rtl.cleanup()
 })
+
+promoteOnFirstHit()
 
 describe('coarse tier: deferred deep-graph build', () => {
   it('defers building the deep graph until a dispatch touches a probed segment', () => {

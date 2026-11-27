@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { keysMetaPath } from '../../../src/signals/arrayKeys'
 import { useSignalContext } from '../../../src/signals/context'
 import type { PathSignalRegistry } from '../../../src/signals/pathSignalRegistry'
-import { IS_SIGNALS } from '../helpers/env'
+import { IS_SIGNALS, promoteOnFirstHit } from '../helpers/env'
 import { promoteToDeepTier, renderSignalSelector } from '../helpers/react'
 
 const slice = createSlice({
@@ -66,6 +66,8 @@ const arrayCalls: Array<[string, (arr: readonly unknown[]) => number]> = [
     },
   ],
 ]
+
+promoteOnFirstHit()
 
 describe('key enumeration on state arrays', () => {
   for (const [name, call] of arrayCalls) {

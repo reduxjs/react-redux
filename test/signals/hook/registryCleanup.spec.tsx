@@ -8,6 +8,7 @@
  * tests are unaffected by the local benchmark override in
  * `src/exports.ts`.
  */
+import { promoteOnFirstHit } from '../helpers/env'
 import * as rtl from '@testing-library/react'
 import React from 'react'
 import { createStore } from 'redux'
@@ -170,6 +171,8 @@ function Tree({
 beforeEach(() => {
   resetCapturedRegistry()
 })
+
+promoteOnFirstHit()
 
 describe('registry lifecycle: coarse tier only (never promoted)', () => {
   it('registers one coarse subscriber per hook and nothing else', () => {

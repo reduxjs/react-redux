@@ -10,6 +10,7 @@ import type { SignalContextValue } from './context'
 import { createPathSignalRegistry } from './pathSignalRegistry'
 import { reconcileState } from './diff'
 import { alienEngine } from './engine'
+import { readPromotionPolicy } from './promotionPolicy'
 
 export interface SignalProviderProps<
   A extends Action<string> = UnknownAction,
@@ -46,6 +47,7 @@ export function SignalProvider<
     () => ({
       registry: createPathSignalRegistry(alienEngine),
       prevState: store.getState() as S,
+      promotion: readPromotionPolicy(),
     }),
     [store],
   )
@@ -60,6 +62,7 @@ export function SignalProvider<
       subscription,
       getServerState: serverState != null ? () => serverState : undefined,
       registry,
+      promotion: signalState.promotion,
     }
 
     if (process.env.NODE_ENV === 'production') {
@@ -73,7 +76,7 @@ export function SignalProvider<
         identityFunctionCheck,
       })
     }
-  }, [store, serverState, registry])
+  }, [store, serverState, registry, signalState])
 
   // Standard Provider subscription logic (from components/Provider.tsx)
   // + signal diff on each dispatch
@@ -94,6 +97,7 @@ export function SignalProvider<
       // snapshot. collect() returns a snapshot array — subscribers
       // unregister themselves from the index inside onCoarseHit.
       if (prev !== next) {
+        signalState.promotion.promotedThisDispatch = 0
         const hits = registry.segmentIndex.collect(changedRootKeys)
         for (let i = 0; i < hits.length; i++) {
           hits[i].onCoarseHit()
