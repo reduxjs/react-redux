@@ -492,8 +492,9 @@ const useSignalSelectorImpl = <S, R>(
     // hook hit once and then unmounted (a screen switch) never pays for
     // tracking proxies and path signals. The count is checked before this
     // hit's re-run, so promotion always follows at least `promoteAfter`
-    // re-runs. At most `promoteCap` hooks promote per dispatch; the rest
-    // stay coarse and try again on their next hit.
+    // re-runs. If the policy sets `promoteCap`, at most that many hooks
+    // promote per dispatch; the rest stay coarse and try again on their
+    // next hit.
     const onCoarseHit = (): void => {
       if (built || notifyReact === null) return
       if (counters !== null) counters.coarseHits++

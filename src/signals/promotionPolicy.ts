@@ -2,8 +2,8 @@
 // selector through a probe proxy; a hook promotes once it has seen
 // `promoteAfter` hits that left its result unchanged, and at most
 // `promoteCap` hooks promote per dispatch (the rest stay coarse and try
-// again on their next hit). `promoteAfter: 0` promotes on the first hit
-// without a re-run.
+// again on their next hit; uncapped by default). `promoteAfter: 0`
+// promotes on the first hit without a re-run.
 export interface PromotionPolicy {
   promoteAfter: number
   promoteCap: number
@@ -13,10 +13,10 @@ export interface PromotionPolicy {
 }
 
 export const DEFAULT_PROMOTE_AFTER = 1
-// Without a cap, every hook that reaches the threshold on the same dispatch
-// promotes together (hundreds of list rows on a busy screen), which puts the
-// whole build cost on one dispatch.
-export const DEFAULT_PROMOTE_CAP = 10
+// A fixed per-dispatch cap turns a one-time promotion cost into one that
+// lasts (waiting hooks / cap) dispatches, each re-running every waiting
+// hook's probe, which is worse for large mounted trees.
+export const DEFAULT_PROMOTE_CAP = Infinity
 
 interface PromotionGlobals {
   __REACT_REDUX_SIGNALS_COARSE_ONLY__?: unknown

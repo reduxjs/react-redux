@@ -1,8 +1,8 @@
 /**
  * Hit-count promotion: a coarse hit re-runs the selector through a probe,
  * and the hook builds its deep tier only after `promoteAfter` earlier
- * hits left the result unchanged. At most `promoteCap` hooks promote per
- * dispatch. Both are set through benchmark-only globals read once per
+ * hits left the result unchanged. If `promoteCap` is set, at most that
+ * many hooks promote per dispatch (no cap by default). Both are set through benchmark-only globals read once per
  * <SignalProvider>.
  */
 import { configureStore, createSlice } from '@reduxjs/toolkit'
@@ -158,6 +158,40 @@ describe('hit-count promotion', () => {
       expect(registry().segmentIndex.size()).toBe(1)
       expect(registry().size()).toBe(0)
     }
+  })
+
+  it('promotes every ready hook on the same dispatch by default', () => {
+    restore(AFTER, undefined)
+    restore(CAP, undefined)
+    const { store, bumpA } = makeStore()
+    const { registry, Capture } = createRegistryCapture()
+    const count = 25
+    let renders = 0
+    function Watcher() {
+      renders++
+      const value = useSignalSelector(
+        (s: AppState) => s.a.value >= 0,
+        noStabilityCheck,
+      )
+      return <div>{String(value)}</div>
+    }
+    rtl.render(
+      <SignalProvider store={store}>
+        {Array.from({ length: count }, (_, i) => (
+          <Watcher key={i} />
+        ))}
+        <Capture />
+      </SignalProvider>,
+    )
+    rtl.act(() => {
+      store.dispatch(bumpA())
+    })
+    expect(registry().segmentIndex.size()).toBe(count)
+    rtl.act(() => {
+      store.dispatch(bumpA())
+    })
+    expect(registry().segmentIndex.size()).toBe(0)
+    expect(renders).toBe(count)
   })
 
   it('promotes at most the capped number of hooks per dispatch', () => {
