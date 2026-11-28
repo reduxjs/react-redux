@@ -1,4 +1,4 @@
-import { getProxyTarget } from './proxyIdentity'
+import { getProbeTarget, getProxyTarget } from './proxyIdentity'
 
 // Proxies already swapped out of each derived container. A memoized result
 // comes back unwrapped on a cache hit, so these are replayed to `onProxy`
@@ -56,6 +56,14 @@ function untrackRecursive<R>(
   // case — skipping them also avoids walking large unwrapped subtrees.
   // A user-frozen derived container holding proxies is unsupported.
   if (Object.isFrozen(value)) return value
+
+  // Probe proxies identify themselves through a key rather than the
+  // proxy map. Their shell target is unfrozen, so they reach this check.
+  const probeTarget = getProbeTarget(value)
+  if (probeTarget !== undefined) {
+    onProxy?.(value)
+    return probeTarget as R
+  }
 
   if (seen === null) seen = new WeakSet()
   else if (seen.has(value)) return value

@@ -5,6 +5,7 @@ import { createProbeProxy } from '../../../src/signals/probeProxy'
 import { alienEngine } from '../../../src/signals/engine'
 import { reconcileState } from '../../../src/signals/diff'
 import { unwrap } from '../../../src/signals/proxyIdentity'
+import { untrackResult } from '../../../src/signals/untrack'
 import { createRegistry } from '../helpers/registry'
 
 function makeSub(segments: Set<string> | null): CoarseSub & { hits: number } {
@@ -232,6 +233,17 @@ describe('createProbeProxy', () => {
     const { proxy } = createProbeProxy(state)
 
     expect(unwrap(proxy)).toBe(state)
+  })
+
+  it('untrackResult() strips the probe proxy from results without recording a read', () => {
+    const { proxy, record } = createProbeProxy(state)
+
+    expect(untrackResult(proxy)).toBe(state)
+    const derived = untrackResult({ root: proxy, list: [proxy] })
+    expect(derived.root).toBe(state)
+    expect(derived.list[0]).toBe(state)
+    expect(record.segments.size).toBe(0)
+    expect(record.enumerated).toBe(false)
   })
 
   it('rejects writes', () => {

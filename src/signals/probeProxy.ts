@@ -1,6 +1,10 @@
 import { throwStateMutationError } from './mutationError'
 import { isPlainObject } from './objects'
-import { registerProxyTarget, shellDescriptor } from './proxyIdentity'
+import {
+  PROBE_TARGET,
+  registerProxyTarget,
+  shellDescriptor,
+} from './proxyIdentity'
 
 /**
  * Mutable record filled in while a selector runs against a probe proxy.
@@ -113,9 +117,9 @@ function createWriteGuard<T extends object>(target: T): T {
  * return write guards without violating ES Proxy invariants on frozen
  * state; the other traps read through to the real state object.
  *
- * The proxy is registered in the proxy→target map so `untrackResult`
- * and `unwrap` strip it from selector results (`s => s`,
- * `s => ({ root: s })`).
+ * The get trap answers `PROBE_TARGET` with the raw state, so
+ * `untrackResult` and `unwrap` strip the proxy from selector results
+ * (`s => s`, `s => ({ root: s })`) without a per-probe WeakMap insert.
  *
  * Only plain-object roots may be probed: for class instances / Map /
  * Set roots, method calls through the proxy would run with the proxy as
@@ -132,7 +136,9 @@ export function createProbeProxy<T extends object>(
 
   const proxy = new Proxy(shell, {
     get(_obj, prop) {
-      if (typeof prop === 'symbol') return Reflect.get(state, prop)
+      if (typeof prop === 'symbol') {
+        return prop === PROBE_TARGET ? state : Reflect.get(state, prop)
+      }
       record.segments.add(prop)
       const value = (state as Record<string, unknown>)[prop]
       if (process.env.NODE_ENV !== 'production' && isGuardable(value)) {
@@ -180,8 +186,6 @@ export function createProbeProxy<T extends object>(
       throwStateMutationError('setPrototypeOf', '')
     },
   }) as T
-
-  registerProxyTarget(proxy as object, state)
 
   return { proxy, record }
 }
