@@ -10,6 +10,7 @@ export interface SignalCounters {
   coarseReruns: number
   promotions: number
   promotionsCapped: number
+  keptCoarse: number
   probeEvals: number
   trackedEvals: number
   rawEvals: number
@@ -31,6 +32,7 @@ const readCounters = (): SignalCounters | null => {
     coarseReruns: 0,
     promotions: 0,
     promotionsCapped: 0,
+    keptCoarse: 0,
     probeEvals: 0,
     trackedEvals: 0,
     rawEvals: 0,

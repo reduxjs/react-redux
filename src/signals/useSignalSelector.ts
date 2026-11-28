@@ -3,7 +3,7 @@ import { React } from '../utils/react'
 import type { DevModeChecks, UseSelectorOptions } from '../hooks/useSelector'
 import type { ReactReduxContextValue } from '../components/Context'
 import type { EqualityFn } from '../types'
-import { createProbeProxy } from './probeProxy'
+import { createProbeProxy, selectorEnumeratesCollection } from './probeProxy'
 import type { CoarseSub } from './segmentIndex'
 import type { SignalContextValue } from './context'
 import {
@@ -20,9 +20,8 @@ import { getProxyPath } from './proxyIdentity'
 import { computed, effect, signal } from './reactiveSystem'
 import { untrackResult } from './untrack'
 import { isPlainObject } from './objects'
-import { DEFAULT_PROMOTE_AFTER } from './promotionPolicy'
+import { createPromotionPolicy } from './promotionPolicy'
 import { counters } from './counters'
-import type { PromotionPolicy } from './promotionPolicy'
 
 const { useRef, useMemo, useSyncExternalStore, useDebugValue } = React
 
@@ -34,13 +33,9 @@ const refEquality: EqualityFn<any> = Object.is
 // cut off propagation and React would never be notified of the error.
 const SELECTOR_THREW = Symbol('selector threw') as unknown
 
-// For a context value not built by <SignalProvider>. No cap, so the
-// shared dispatch counter is never consulted.
-const DEFAULT_PROMOTION: PromotionPolicy = {
-  promoteAfter: DEFAULT_PROMOTE_AFTER,
-  promoteCap: Infinity,
-  promotedThisDispatch: 0,
-}
+// For a context value not built by <SignalProvider>. No cap and the
+// plain hit count, so the shared dispatch counters are never consulted.
+const DEFAULT_PROMOTION = createPromotionPolicy()
 
 const sameSegments = (a: Set<string>, b: Set<string>): boolean => {
   if (a.size !== b.size) return false
@@ -152,6 +147,9 @@ const useSignalSelectorImpl = <S, R>(
     const promotion = reduxContext.promotion ?? DEFAULT_PROMOTION
     // Coarse hits whose re-run left the result unchanged.
     let unchangedHits = 0
+    // The selector enumerated a keyed collection when the hook was ready to
+    // promote, so it stays in the coarse tier for this mount.
+    let stayCoarse = false
 
     // Adopt a freshly computed value unless the user's equality function
     // says it matches the current one. Keeping the PREVIOUS reference for
@@ -495,6 +493,13 @@ const useSignalSelectorImpl = <S, R>(
     // re-runs. If the policy sets `promoteCap`, at most that many hooks
     // promote per dispatch; the rest stay coarse and try again on their
     // next hit.
+    //
+    // Before promoting, the selector runs once against read-only
+    // inspectors. If it enumerates a keyed collection (an entity map, a
+    // lookup by id), the hook stays coarse for the rest of its mount: it
+    // depends on the whole collection, so it re-runs on every change to it
+    // in either tier, and a tracked re-run through a proxy per entry costs
+    // several times a probe re-run.
     const onCoarseHit = (): void => {
       if (built || notifyReact === null) return
       if (counters !== null) counters.coarseHits++
@@ -505,7 +510,7 @@ const useSignalSelectorImpl = <S, R>(
         promote(false)
         return
       }
-      const counted = unchangedHits >= promotion.promoteAfter
+      const counted = !stayCoarse && unchangedHits >= promotion.promoteAfter
       const ready =
         counted && promotion.promotedThisDispatch < promotion.promoteCap
       if (counters !== null) {
@@ -514,6 +519,14 @@ const useSignalSelectorImpl = <S, R>(
       }
       const outcome = rerunCoarse(state as S & object)
       if (outcome === 'threw') return
+      if (
+        ready &&
+        selectorEnumeratesCollection(state as S & object, currentSelector)
+      ) {
+        stayCoarse = true
+        if (counters !== null) counters.keptCoarse++
+        return
+      }
       if (ready) {
         promotion.promotedThisDispatch++
         promote(true)

@@ -3,7 +3,9 @@
 // `promoteAfter` hits that left its result unchanged, and at most
 // `promoteCap` hooks promote per dispatch (the rest stay coarse and try
 // again on their next hit; uncapped by default). `promoteAfter: 0`
-// promotes on the first hit without a re-run.
+// promotes on the first hit without a re-run. A ready hook whose selector
+// enumerates a keyed collection stays coarse instead (see onCoarseHit in
+// useSignalSelector).
 export interface PromotionPolicy {
   promoteAfter: number
   promoteCap: number
@@ -27,21 +29,26 @@ interface PromotionGlobals {
 const nonNegative = (value: unknown): number | undefined =>
   typeof value === 'number' && value >= 0 ? value : undefined
 
+export function createPromotionPolicy(
+  overrides: Partial<Pick<PromotionPolicy, 'promoteAfter' | 'promoteCap'>> = {},
+): PromotionPolicy {
+  return {
+    promoteAfter: overrides.promoteAfter ?? DEFAULT_PROMOTE_AFTER,
+    promoteCap: overrides.promoteCap ?? DEFAULT_PROMOTE_CAP,
+    promotedThisDispatch: 0,
+  }
+}
+
 // The globals are benchmark-only switches, not public API. Read once per
 // store by `<SignalProvider>`. The coarse-only switch keeps every hook in
 // the coarse tier.
 export function readPromotionPolicy(): PromotionPolicy {
   const globals = globalThis as PromotionGlobals
-  const promoteAfter =
-    globals.__REACT_REDUX_SIGNALS_COARSE_ONLY__ === true
-      ? Infinity
-      : (nonNegative(globals.__REACT_REDUX_SIGNALS_PROMOTE_AFTER__) ??
-        DEFAULT_PROMOTE_AFTER)
-  return {
-    promoteAfter,
-    promoteCap:
-      nonNegative(globals.__REACT_REDUX_SIGNALS_PROMOTE_CAP__) ??
-      DEFAULT_PROMOTE_CAP,
-    promotedThisDispatch: 0,
-  }
+  return createPromotionPolicy({
+    promoteAfter:
+      globals.__REACT_REDUX_SIGNALS_COARSE_ONLY__ === true
+        ? Infinity
+        : nonNegative(globals.__REACT_REDUX_SIGNALS_PROMOTE_AFTER__),
+    promoteCap: nonNegative(globals.__REACT_REDUX_SIGNALS_PROMOTE_CAP__),
+  })
 }

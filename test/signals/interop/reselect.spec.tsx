@@ -1051,9 +1051,11 @@ describe('entity adapter selectors feeding result functions', () => {
     })
     expect(getByTestId('post-2').textContent).toBe('two:25:2')
     // Posts 1 and 3 saw one unchanged coarse hit (the score change), so this
-    // dispatch promotes them. Promotion evaluates once more through the
-    // tracking proxies, which misses the memo entry the coarse re-run filled.
-    expect(resultRuns).toBe(IS_SIGNALS ? 5 : 3)
+    // dispatch promotes them. Before promoting, each runs once more against
+    // the read-only inspectors that check for collection enumeration, then
+    // once through the tracking proxies. Both miss the memo entry the coarse
+    // re-run filled.
+    expect(resultRuns).toBe(IS_SIGNALS ? 7 : 3)
     expect(renders).toEqual({ 1: 3, 2: 4, 3: 3 })
     expect(sawProxy).toBe(false)
   })

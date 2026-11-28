@@ -189,3 +189,126 @@ export function createProbeProxy<T extends object>(
 
   return { proxy, record }
 }
+
+const ENUMERATION_FOUND: unique symbol = Symbol('enumeration found')
+
+// Per-check state shared by the inspector traps. Checks never nest: the
+// selector runs synchronously and inspectors are only handed out inside
+// selectorEnumeratesCollection.
+let inspectionEnumerated = false
+
+const inspectorCache = new WeakMap<object, object>()
+
+// A keyed collection (an entity map, `mentions` by id) holds a record per
+// key; a record (an RTK Query cache entry) mixes primitive fields. Copying
+// a record with spread reads a fixed set of fields, so only enumerating a
+// collection ties the selector to an open-ended set of entries. An empty
+// object counts as a collection: its future entries are unknown.
+function isKeyedCollection(target: object): boolean {
+  if (Array.isArray(target)) return false
+  for (const key in target) {
+    const value = (target as Record<string, unknown>)[key]
+    if (typeof value !== 'object' || value === null) return false
+  }
+  return true
+}
+
+function createInspector<T extends object>(target: T, nested: boolean): T {
+  if (nested) {
+    const cached = inspectorCache.get(target)
+    if (cached) return cached as T
+  }
+
+  const shell = Array.isArray(target)
+    ? []
+    : Object.create(Object.getPrototypeOf(target))
+
+  const proxy = new Proxy(shell as T, {
+    get(_obj, prop) {
+      if (typeof prop === 'symbol') {
+        return prop === PROBE_TARGET && !nested
+          ? target
+          : Reflect.get(target, prop)
+      }
+      const value = (target as Record<string, unknown>)[prop]
+      return isGuardable(value) ? createInspector(value, true) : value
+    },
+
+    has(_obj, prop) {
+      return Reflect.has(target, prop)
+    },
+
+    ownKeys(_obj) {
+      if (nested && isKeyedCollection(target)) {
+        inspectionEnumerated = true
+        throw ENUMERATION_FOUND
+      }
+      return Reflect.ownKeys(target)
+    },
+
+    getOwnPropertyDescriptor(_obj, prop) {
+      return shellDescriptor(target, prop)
+    },
+
+    getPrototypeOf(_obj) {
+      return Object.getPrototypeOf(target)
+    },
+
+    set(_obj, prop) {
+      throwStateMutationError('set', String(prop))
+    },
+
+    deleteProperty(_obj, prop) {
+      throwStateMutationError('delete', String(prop))
+    },
+
+    defineProperty(_obj, prop) {
+      throwStateMutationError('defineProperty', String(prop))
+    },
+
+    setPrototypeOf() {
+      throwStateMutationError('setPrototypeOf', '')
+    },
+  }) as T
+
+  if (nested) {
+    inspectorCache.set(target, proxy)
+    registerProxyTarget(proxy as object, target)
+  }
+  return proxy
+}
+
+/**
+ * Run `selector` against read-only inspectors over `state` and report
+ * whether it enumerates the keys of a nested keyed collection, an object
+ * whose values are all objects (`Object.values(s.mentions)`, `for...in`,
+ * spread). The run stops at the first enumeration; its result is
+ * discarded. Array iteration does not count: the deep tier tracks array
+ * elements by key and length. Spreading a record with primitive fields
+ * does not count either.
+ *
+ * Such a selector depends on the whole collection, so it re-runs on
+ * every change to it in either tier, and a deep-tier re-run through
+ * per-entry tracking proxies costs several times a probe re-run.
+ *
+ * A selector that throws for another reason reports false; promotion
+ * surfaces that error through its own evaluation.
+ * @param state - The root state object (plain object)
+ * @param selector - The selector to inspect
+ * @returns Whether the selector enumerated a nested plain object
+ */
+export function selectorEnumeratesCollection<T extends object>(
+  state: T,
+  selector: (state: T) => unknown,
+): boolean {
+  inspectionEnumerated = false
+  try {
+    selector(createInspector(state, false))
+  } catch {
+    // ENUMERATION_FOUND, or a selector error; the flag tells them apart
+    // even when the selector catches the sentinel itself.
+  }
+  const found = inspectionEnumerated
+  inspectionEnumerated = false
+  return found
+}
