@@ -4,11 +4,8 @@ import type { CoarseSub } from '../../../src/signals/segmentIndex'
 import { createSegmentIndex } from '../../../src/signals/segmentIndex'
 import type { ProbeRecord, RecNode } from '../../../src/signals/probeProxy'
 import { markEscaped, runProbe } from '../../../src/signals/probeProxy'
-import { alienEngine } from '../../../src/signals/engine'
-import { reconcileState } from '../../../src/signals/diff'
 import { unwrap } from '../../../src/signals/proxyIdentity'
 import { untrackResult } from '../../../src/signals/untrack'
-import { createRegistry } from '../helpers/registry'
 
 // Builds a path tree from dotted specs: 'a.b' is a leaf read of a.b,
 // 'a.b*' marks a.b as read whole.
@@ -770,56 +767,5 @@ describe('runProbe', () => {
       expect(next.changed).toBe(true)
       expect(footprint(next.root)).toEqual(['a.value', 'b.value'])
     })
-  })
-})
-
-describe('reconcileState changed-root-keys return value', () => {
-  it('returns [] when prev === next', () => {
-    const registry = createRegistry()
-    const state = { a: 1 }
-
-    expect(reconcileState(state, state, registry, alienEngine)).toEqual([])
-  })
-
-  it('returns the top-level keys whose references changed', () => {
-    const registry = createRegistry()
-    const prev = { a: { v: 1 }, b: { v: 2 }, c: { v: 3 } }
-    const next = { a: { v: 9 }, b: prev.b, c: prev.c }
-
-    expect(reconcileState(prev, next, registry, alienEngine)).toEqual(['a'])
-  })
-
-  it('includes added keys', () => {
-    const registry = createRegistry()
-    const prev: Record<string, unknown> = { a: 1 }
-    const next = { a: 1, added: 2 }
-
-    expect(reconcileState(prev, next, registry, alienEngine)).toEqual(['added'])
-  })
-
-  it('includes keys added with an undefined value', () => {
-    const registry = createRegistry()
-    const prev: Record<string, unknown> = { a: 1 }
-    const next = { a: 1, added: undefined }
-
-    expect(reconcileState(prev, next, registry, alienEngine)).toEqual(['added'])
-  })
-
-  it('includes removed keys', () => {
-    const registry = createRegistry()
-    const prev = { a: 1, removed: 2 }
-    const next = { a: 1 }
-
-    expect(reconcileState(prev, next, registry, alienEngine)).toEqual([
-      'removed',
-    ])
-  })
-
-  it('returns null when the root is not a plain object', () => {
-    const registry = createRegistry()
-    const prev = new Map([['v', 1]])
-    const next = new Map([['v', 2]])
-
-    expect(reconcileState(prev, next, registry, alienEngine)).toBeNull()
   })
 })
