@@ -222,7 +222,7 @@ describe('registry lifecycle: coarse tier only (never promoted)', () => {
 })
 
 describe('registry lifecycle: after promotion to the deep graph', () => {
-  it('builds path signals on the first dispatch that hits a tracked root key', () => {
+  it('builds path signals on the first dispatch that changes a read path', () => {
     const store = makeStore()
     const { unmount } = rtl.render(<Tree store={store} count={SLICE_COUNT} />)
     const registry = requireRegistry()
@@ -236,7 +236,8 @@ describe('registry lifecycle: after promotion to the deep graph', () => {
     const promoted = registry.debugStats()
     expect(promoted.signals).toBeGreaterThan(0)
     expect(promoted.childIndex).toBeGreaterThan(0)
-    expect(promoted.segmentSubs).toBe(0)
+    // Only the watcher of `slices.s0` was hit; the others stay coarse.
+    expect(promoted.segmentSubs).toBe(SLICE_COUNT - 1)
 
     unmount()
   })
@@ -359,9 +360,11 @@ describe('partial unmount under a shared ancestor', () => {
     )
     const registry = requireRegistry()
 
-    rtl.act(() => {
-      store.dispatch({ type: 'bump', key: 's0' })
-    })
+    for (let i = 0; i < SLICE_COUNT; i++) {
+      rtl.act(() => {
+        store.dispatch({ type: 'bump', key: `s${i}` })
+      })
+    }
     expect(registry.debugPaths()).toContain(
       `slices.s${SLICE_COUNT - 1}.nested.n`,
     )
@@ -388,7 +391,7 @@ describe('partial unmount under a shared ancestor', () => {
     rtl.act(() => {
       store.dispatch({ type: 'bump', key: 's4' })
     })
-    expect(rtl.screen.getByTestId('w4').textContent).toBe('41')
+    expect(rtl.screen.getByTestId('w4').textContent).toBe('42')
 
     unmount()
     expect(registry.debugStats()).toEqual(EMPTY_STATS)

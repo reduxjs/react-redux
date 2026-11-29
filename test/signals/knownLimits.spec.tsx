@@ -9,6 +9,7 @@
 import React from 'react'
 import * as rtl from '@testing-library/react'
 import {
+  combineReducers,
   configureStore,
   createSlice,
   type PayloadAction,
@@ -23,6 +24,7 @@ import {
 } from '../../src/signals/index'
 import { noStabilityCheck, promoteOnFirstHit } from './helpers/env'
 import { promoteToDeepTier, renderSignalSelector } from './helpers/react'
+import { TOUCH, withTouch } from './helpers/state'
 import { createRegistry } from './helpers/registry'
 import { alienEngine } from '../../src/signals/engine'
 import {
@@ -179,17 +181,19 @@ describe('proxies and identity', () => {
         })
       },
     })
-    const store = configureStore({ reducer: { data: slice.reducer } })
+    const store = configureStore({
+      reducer: withTouch(combineReducers({ data: slice.reducer })),
+    })
     return { store, tick: slice.actions.tick }
   }
 
   type RootState = ReturnType<ReturnType<typeof makeStore>['store']['getState']>
 
   function renderInBothTiers<R>(selector: (s: RootState) => R) {
-    const { store, tick } = makeStore()
+    const { store } = makeStore()
     const seen = renderSignalSelector(store, selector)
     const probeTier = seen.current
-    promoteToDeepTier(store, tick())
+    promoteToDeepTier(store, TOUCH)
     const deepTier = seen.current
     return { probeTier, deepTier }
   }

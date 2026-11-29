@@ -6,7 +6,7 @@
  * at mount (probe tier) and after the hook has been promoted (deep tier).
  */
 import React from 'react'
-import { configureStore, createSlice } from '@reduxjs/toolkit'
+import { combineReducers, configureStore, createSlice } from '@reduxjs/toolkit'
 import type { PayloadAction } from '@reduxjs/toolkit'
 import * as rtl from '@testing-library/react'
 import { Provider, useSelector, shallowEqual } from 'react-redux'
@@ -16,6 +16,7 @@ import { useSignalContext } from '../../../src/signals/context'
 import type { PathSignalRegistry } from '../../../src/signals/pathSignalRegistry'
 import { IS_SIGNALS, promoteOnFirstHit } from '../helpers/env'
 import { promoteToDeepTier, renderSignalSelector } from '../helpers/react'
+import { TOUCH, withTouch } from '../helpers/state'
 
 const slice = createSlice({
   name: 'data',
@@ -280,7 +281,9 @@ describe('index in array', () => {
         },
       },
     })
-    const store = configureStore({ reducer: { data: slice.reducer } })
+    const store = configureStore({
+      reducer: withTouch(combineReducers({ data: slice.reducer })),
+    })
     return { store, actions: slice.actions }
   }
 
@@ -292,7 +295,7 @@ describe('index in array', () => {
   ) {
     const { store, actions } = makeStore(items)
     const seen = renderSignalSelector(store, selector)
-    promoteToDeepTier(store, actions.tick())
+    promoteToDeepTier(store, TOUCH)
     return { store, actions, seen }
   }
 

@@ -46,8 +46,10 @@ export function renderSignalSelector<S extends object, R>(
   return seen
 }
 
-/** Two dispatches in the selector's segment move a mounted hook past the
- *  probe tier, so it runs through tracking proxies from then on. */
+/** Two dispatches that change a path the selector reads, without changing
+ *  its result, move a mounted hook past the probe tier, so it runs through
+ *  tracking proxies from then on. `TOUCH` from `./state` is such an action
+ *  for any selector. */
 export function promoteToDeepTier<A extends Action>(
   store: { dispatch(action: A): unknown },
   action: A,

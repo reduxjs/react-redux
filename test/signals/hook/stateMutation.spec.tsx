@@ -143,19 +143,19 @@ describe('in-place mutation (mutable slices)', () => {
     expect(getByTestId('value').textContent).toBe('1')
   })
 
-  it('mutate-child-clone-root: a not-yet-promoted hook recovers via coarse promotion', () => {
+  it('mutate-child-clone-root: a not-yet-promoted hook goes silently stale', () => {
     const store = makeMutableStore()
     const { getByTestId } = renderValueReader(store)
     expect(getByTestId('value').textContent).toBe('1')
 
-    // First dispatch after mount: the slice root ref changed, so the
-    // changed-root-keys wake the coarse subscriber, which promotes and
-    // runs the selector fresh against the new state — it sees the
-    // mutated value even though no deep signal fired.
+    // The coarse index compares the read path `slice.data.value` level by
+    // level. `slice` changed but `slice.data` is the same object in prev
+    // and next, so the walk stops there and the hook is never woken.
     rtl.act(() => {
       store.dispatch({ type: 'mutateChildCloneSliceRoot' })
     })
-    expect(getByTestId('value').textContent).toBe('2')
+    expect(store.getState().slice.data.value).toBe(2)
+    expect(getByTestId('value').textContent).toBe('1')
   })
 
   it('mutate-child-clone-root: an already-promoted hook goes silently stale', () => {

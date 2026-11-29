@@ -3,7 +3,12 @@ import { React } from '../utils/react'
 import type { DevModeChecks, UseSelectorOptions } from '../hooks/useSelector'
 import type { ReactReduxContextValue } from '../components/Context'
 import type { EqualityFn } from '../types'
-import { createProbeProxy, selectorEnumeratesCollection } from './probeProxy'
+import {
+  markEscaped,
+  runProbe,
+  selectorEnumeratesCollection,
+} from './probeProxy'
+import type { ProbeRecord, RecNode } from './probeProxy'
 import type { CoarseSub } from './segmentIndex'
 import type { SignalContextValue } from './context'
 import {
@@ -36,12 +41,6 @@ const SELECTOR_THREW = Symbol('selector threw') as unknown
 // For a context value not built by <SignalProvider>. No cap and the
 // plain hit count, so the shared dispatch counters are never consulted.
 const DEFAULT_PROMOTION = createPromotionPolicy()
-
-const sameSegments = (a: Set<string>, b: Set<string>): boolean => {
-  if (a.size !== b.size) return false
-  for (const seg of a) if (!b.has(seg)) return false
-  return true
-}
 
 /**
  * A React hook that selects state from a Redux store using signal-based
@@ -130,12 +129,16 @@ const useSignalSelectorImpl = <S, R>(
     let built = false
     let disposeEffect: (() => void) | null = null
     let coarseSub: CoarseSub | null = null
-    let probeSegments = new Set<string>()
-    // Footprint can't be gated: the selector read no top-level keys,
+    let probePaths: RecNode = { children: null, whole: false }
+    // The last probe's record. The next probe records into its tree in
+    // place and reports whether the paths changed.
+    let probeRecord: ProbeRecord | null = null
+    let pathsChanged = false
+    // Footprint can't be gated: the selector read no state keys,
     // returned the root, or enumerated root keys — or the root isn't a
     // plain object. Such hooks build the deep tier eagerly.
     let ungateable = false
-    // State ref that probeSegments/currentResult were probed against.
+    // State ref that probePaths/currentResult were probed against.
     let probedState: unknown = null
     // State ref that currentResult was last computed against. getSnapshot
     // compares it to store.getState() to catch dispatches whose listener
@@ -216,8 +219,11 @@ const useSignalSelectorImpl = <S, R>(
         // A probe throw propagates into this render (stock parity for
         // selector swaps); the old registration stays until a working
         // closure lands.
+        const prevUngateable = ungateable
         probe(state as S & object)
-        reregisterCoarse()
+        if (ungateable !== prevUngateable || pathsChanged) {
+          reregisterCoarse()
+        }
         // Not subscribed yet: subscribe() handles registration (and the
         // eager build for ungateable footprints).
       } else {
@@ -411,23 +417,34 @@ const useSignalSelectorImpl = <S, R>(
       })
     }
 
-    // Run the selector once through a one-level shallow probe proxy:
-    // seeds currentResult and records the coarse footprint (which
-    // top-level keys it read) without building tracking proxies or path
-    // signals. Throws propagate to the caller — mount render / selector
+    // Run the selector once through the probe proxy: seeds currentResult
+    // and records the coarse footprint (the state paths it read) without
+    // building tracking proxies or path signals. Throws propagate to the caller — mount render / selector
     // swap, stock parity. Returns whether the selected value changed.
     const probe = (state: S & object): boolean => {
       if (counters !== null) counters.probeEvals++
-      const { proxy, record } = createProbeProxy(state)
-      const value = currentSelector(proxy as S)
-      if (process.env.NODE_ENV !== 'production') {
-        runDevModeChecks(value, proxy as S, state as S)
-      }
+      const { value, record } = runProbe(
+        state,
+        (proxy, record) => {
+          const selected = currentSelector(proxy as S)
+          if (process.env.NODE_ENV !== 'production') {
+            runDevModeChecks(selected, proxy as S, state as S)
+          }
+          return { value: untrackResult(selected, markEscaped), record }
+        },
+        probeRecord,
+      )
       // A re-probe after a render-phase selector swap keeps the previous
       // reference for equal-but-new results.
-      const changed = adopt(untrackResult(value))
-      probeSegments = record.segments
-      ungateable = record.segments.size === 0 || record.enumerated
+      const changed = adopt(value)
+      probeRecord = record
+      pathsChanged = record.changed
+      probePaths = record.root
+      ungateable =
+        record.root.children === null ||
+        record.root.whole ||
+        record.enumerated ||
+        record.escaped
       probedState = state
       lastSnapshotState = state
       return changed
@@ -440,7 +457,7 @@ const useSignalSelectorImpl = <S, R>(
       if (coarseSub === null) return
       registry.segmentIndex.unregister(coarseSub)
       coarseSub = {
-        segments: ungateable ? null : probeSegments,
+        paths: ungateable ? null : probePaths,
         onCoarseHit,
       }
       registry.segmentIndex.register(coarseSub)
@@ -456,7 +473,6 @@ const useSignalSelectorImpl = <S, R>(
     // selector during render and surfaces or dissolves the error.
     // The caller checks that the root is a plain object (probeable).
     const rerunCoarse = (state: S & object): 'changed' | 'unchanged' | 'threw' => {
-      const prevSegments = probeSegments
       const prevUngateable = ungateable
       let changed: boolean
       try {
@@ -466,10 +482,7 @@ const useSignalSelectorImpl = <S, R>(
         notifyReact?.()
         return 'threw'
       }
-      if (
-        ungateable !== prevUngateable ||
-        !sameSegments(prevSegments, probeSegments)
-      ) {
+      if (ungateable !== prevUngateable || pathsChanged) {
         reregisterCoarse()
       }
       if (changed) {
@@ -582,15 +595,16 @@ const useSignalSelectorImpl = <S, R>(
     // re-run the selector through a probe proxy, the same kind of input
     // the coarse tier used: its memo cache still holds the entry from the
     // last probe, so this is cheap, and an equal result means the hook
-    // keeps its current value and React is not notified. (Dev builds wrap
-    // nested objects in cached write guards, so raw state would miss that
-    // cache entry.) A throw here defers to the tracked result.
+    // keeps its current value and React is not notified. (The probe wraps
+    // nested objects in cached proxies, so raw state would miss that cache
+    // entry.) A throw here defers to the tracked result.
     const probeResultUnchanged = (): boolean => {
       const state = store.getState()
       if (!isPlainObject(state)) return false
       try {
-        const { proxy } = createProbeProxy(state)
-        const raw = untrackResult(currentSelector(proxy as S))
+        const raw = runProbe(state, (proxy) =>
+          untrackResult(currentSelector(proxy as S)),
+        )
         return equalityFnRef.current(currentResult, raw)
       } catch {
         return false
@@ -709,7 +723,7 @@ const useSignalSelectorImpl = <S, R>(
                 adopt(value)
               }
             } else {
-              coarseSub = { segments: probeSegments, onCoarseHit }
+              coarseSub = { paths: probePaths, onCoarseHit }
               registry.segmentIndex.register(coarseSub)
             }
           }

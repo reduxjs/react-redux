@@ -3,6 +3,7 @@
 import * as rtl from '@testing-library/react'
 import React from 'react'
 import {
+  combineReducers,
   configureStore,
   createSlice,
   type PayloadAction,
@@ -16,6 +17,7 @@ import {
 import shallowEqual from '../../../src/utils/shallowEqual'
 import type { EqualityFn } from '../../../src/types'
 import { promoteToDeepTier } from '../helpers/react'
+import { TOUCH, withTouch } from '../helpers/state'
 
 // ============================================================================
 // Object identity comparisons in selectors
@@ -143,7 +145,9 @@ const identitySlice = createSlice({
 const a = identitySlice.actions
 
 const createIdentityStore = () =>
-  configureStore({ reducer: { identity: identitySlice.reducer } })
+  configureStore({
+    reducer: withTouch(combineReducers({ identity: identitySlice.reducer })),
+  })
 
 type RootState = ReturnType<ReturnType<typeof createIdentityStore>['getState']>
 
@@ -408,8 +412,9 @@ const scenarios: Scenario[] = [
 ]
 
 // A hook starts in the probe tier and moves to signal tracking after two
-// dispatches in its segment. Each scenario runs from mount, so its first
-// steps run before promotion, and again after a promotion through `tick`.
+// dispatches that change paths it reads. Each scenario runs from mount, so
+// its first steps run before promotion, and again after a promotion through
+// `TOUCH`.
 describe.each([
   ['from mount', false],
   ['after promotion', true],
@@ -439,7 +444,7 @@ describe.each([
         <Comp />
       </SignalProvider>,
     )
-    if (promoted) promoteToDeepTier(store, a.tick())
+    if (promoted) promoteToDeepTier(store, TOUCH)
     expect(getByTestId('result').textContent).toBe(scenario.initial)
 
     for (const step of scenario.steps) {
@@ -477,7 +482,7 @@ describe.each([
         <Comp />
       </SignalProvider>,
     )
-    if (promoted) promoteToDeepTier(store, a.tick())
+    if (promoted) promoteToDeepTier(store, TOUCH)
     expect(proxies.draft).toBe(proxies.published)
     expect(proxies.current).not.toBe(proxies.saved)
   })

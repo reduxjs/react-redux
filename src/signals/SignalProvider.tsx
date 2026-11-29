@@ -89,18 +89,17 @@ export function SignalProvider<
       const prev = signalState.prevState
       const next = store.getState()
       signalState.prevState = next
-      const changedRootKeys = reconcileState(prev, next, registry, alienEngine)
+      reconcileState(prev, next, registry, alienEngine)
 
-      // Coarse tier: wake deferred subscribers whose top-level segments
-      // changed (null = root wasn't diffable, every subscriber is a
-      // candidate). Runs before notifyNestedSubs so a promoted hook's
+      // Coarse tier: wake deferred subscribers whose read paths changed.
+      // Runs before notifyNestedSubs so a promoted hook's
       // deep graph and current result are ready when React reads its
       // snapshot. collect() returns a snapshot array — subscribers
       // unregister themselves from the index inside onCoarseHit.
       if (prev !== next) {
         signalState.promotion.promotedThisDispatch = 0
         if (counters !== null) counters.dispatches++
-        const hits = registry.segmentIndex.collect(changedRootKeys)
+        const hits = registry.segmentIndex.collect(prev, next)
         for (let i = 0; i < hits.length; i++) {
           hits[i].onCoarseHit()
         }
