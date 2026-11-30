@@ -46,7 +46,7 @@
     "prepack": "pnpm build",
     "test": "vitest --run --typecheck",
     "test:watch": "vitest --watch",
-    "type-tests": "tsc --noEmit -p tsconfig.test.json"
+    "type-tests": "tsc --noEmit -p tsconfig.test.json && tsc --noEmit -p tsconfig.bivariant.json"
   },
   "peerDependencies": {
     "@types/react": "^18.2.25 || ^19",
