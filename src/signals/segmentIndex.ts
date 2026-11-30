@@ -47,7 +47,10 @@ export interface SegmentIndex {
   size(): number
 }
 
+// Most leaves have a single subscriber (e.g. `entities[id]` read by one
+// row), so it is stored in `sub` and a Set is made only for a second one.
 interface TrieNode {
+  sub: CoarseSub | null
   subs: Set<CoarseSub> | null
   children: Map<string, TrieNode> | null
   parent: TrieNode | null
@@ -60,8 +63,13 @@ function isLeaf(rec: RecNode): boolean {
   return rec.whole || rec.children === null
 }
 
+function addSubs(node: TrieNode, hits: Set<CoarseSub>): void {
+  if (node.sub !== null) hits.add(node.sub)
+  else if (node.subs !== null) for (const sub of node.subs) hits.add(sub)
+}
+
 function addSubtree(node: TrieNode, hits: Set<CoarseSub>): void {
-  if (node.subs !== null) for (const sub of node.subs) hits.add(sub)
+  addSubs(node, hits)
   if (node.children !== null) {
     for (const child of node.children.values()) addSubtree(child, hits)
   }
@@ -82,7 +90,7 @@ function collectChanged(
     const nv = next[key]
     if (Object.is(pv, nv) && (pv !== undefined || key in prev === key in next))
       continue
-    if (child.subs !== null) for (const sub of child.subs) hits.add(sub)
+    addSubs(child, hits)
     if (child.children === null) continue
     if (isPlainObject(pv) && isPlainObject(nv)) {
       collectChanged(child, pv, nv, hits)
@@ -98,7 +106,13 @@ export function createSegmentIndex(): SegmentIndex {
   // Each sub maps to the trie nodes holding it, or null for a wildcard.
   const all = new Map<CoarseSub, TrieNode[] | null>()
   const wildcards = new Set<CoarseSub>()
-  const root: TrieNode = { subs: null, children: null, parent: null, key: '' }
+  const root: TrieNode = {
+    sub: null,
+    subs: null,
+    children: null,
+    parent: null,
+    key: '',
+  }
 
   const add = (
     node: TrieNode,
@@ -111,12 +125,21 @@ export function createSegmentIndex(): SegmentIndex {
       if (children === null) children = node.children = new Map()
       let child = children.get(key)
       if (child === undefined) {
-        child = { subs: null, children: null, parent: node, key }
+        child = { sub, subs: null, children: null, parent: node, key }
         children.set(key, child)
+        if (isLeaf(childRec)) {
+          leaves.push(child)
+          continue
+        }
+        child.sub = null
       }
       if (isLeaf(childRec)) {
-        child.subs ??= new Set()
-        child.subs.add(sub)
+        if (child.subs !== null) child.subs.add(sub)
+        else if (child.sub === null) child.sub = sub
+        else {
+          child.subs = new Set([child.sub, sub])
+          child.sub = null
+        }
         leaves.push(child)
       } else {
         add(child, childRec, sub, leaves)
@@ -125,11 +148,19 @@ export function createSegmentIndex(): SegmentIndex {
   }
 
   const removeFrom = (leaf: TrieNode, sub: CoarseSub): void => {
-    const subs = leaf.subs
-    if (subs === null || !subs.delete(sub) || subs.size > 0) return
-    leaf.subs = null
+    if (leaf.sub === sub) {
+      leaf.sub = null
+    } else {
+      const subs = leaf.subs
+      if (subs === null || !subs.delete(sub) || subs.size > 0) return
+      leaf.subs = null
+    }
     let node = leaf
-    while (node.subs === null && node.children === null) {
+    while (
+      node.sub === null &&
+      node.subs === null &&
+      node.children === null
+    ) {
       const parent = node.parent
       if (parent === null) return
       const siblings = parent.children!

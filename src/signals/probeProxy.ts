@@ -343,8 +343,13 @@ class ProbeNode implements ProxyHandler<object> {
     return rec
   }
 
-  childNode(key: string, value: object, rec: Rec | null): ProbeNode {
-    let child = nodeCache.get(value)
+  childNode(
+    key: string,
+    value: object,
+    rec: Rec | null,
+    cached: ProbeNode | undefined,
+  ): ProbeNode {
+    let child = cached
     if (child === undefined) {
       child = new ProbeNode(value, [...this.path, key], this.path, key)
       nodeCache.set(value, child)
@@ -390,22 +395,22 @@ class ProbeNode implements ProxyHandler<object> {
     const value = (target as Record<string, unknown>)[prop]
     const rec = this.recFor()
     let result: unknown = value
-    if (isGuardable(value)) {
-      if (rawObjects.has(value)) {
-        // Marked raw this run: its node lives until the run ends, so
-        // `===` against proxies handed out earlier still holds.
-        if (nodeCache.has(value)) {
-          result = this.childNode(prop, value, rec).proxy
-        } else if (rec !== null) {
-          setWhole(childRec(rec, prop))
-        }
-      } else if (!isRawArray(value)) {
-        result = this.childNode(prop, value, rec).proxy
+    if (typeof value !== 'object' || value === null) {
+      if (rec !== null) childRec(rec, prop)
+    } else {
+      // An object with a node is always handed out as its proxy. That
+      // includes one marked raw this run: its node lives until the run
+      // ends, so `===` against proxies handed out earlier still holds.
+      const node = nodeCache.get(value)
+      if (node !== undefined) {
+        result = this.childNode(prop, value, rec, node).proxy
+      } else if (!isGuardable(value)) {
+        if (rec !== null) childRec(rec, prop)
+      } else if (!rawObjects.has(value) && !isRawArray(value)) {
+        result = this.childNode(prop, value, rec, undefined).proxy
       } else if (rec !== null) {
         setWhole(childRec(rec, prop))
       }
-    } else if (rec !== null) {
-      childRec(rec, prop)
     }
     if (rec !== null) {
       this.lastKey = prop

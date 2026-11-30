@@ -299,7 +299,7 @@ describe('runProbe', () => {
 
   it('in production, returns arrays of primitives raw and keeps object elements proxied', () => {
     const items = Object.freeze([Object.freeze({ id: 1 })])
-    const mixed = Object.freeze({ list: state.list, items, pick: items[0] })
+    const mixed = Object.freeze({ list: Object.freeze([1, 2, 3]), items, pick: items[0] })
     const env = process.env.NODE_ENV
     process.env.NODE_ENV = 'production'
     try {
