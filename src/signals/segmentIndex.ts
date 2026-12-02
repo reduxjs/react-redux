@@ -47,14 +47,20 @@ export interface SegmentIndex {
   size(): number
 }
 
-// Most leaves have a single subscriber (e.g. `entities[id]` read by one
-// row), so it is stored in `sub` and a Set is made only for a second one.
+// One registration of a sub. Trie leaves hold registrations, not subs:
+// unregistering only flips `live`, and dead entries are dropped when the
+// trie is compacted. `stamp` dedupes a sub reached through several leaves
+// in one `collect`.
+interface Reg {
+  sub: CoarseSub
+  live: boolean
+  stamp: number
+  entries: number
+}
+
 interface TrieNode {
-  sub: CoarseSub | null
-  subs: Set<CoarseSub> | null
+  regs: Reg[] | null
   children: Map<string, TrieNode> | null
-  parent: TrieNode | null
-  key: string
 }
 
 const EMPTY: readonly CoarseSub[] = []
@@ -63,143 +69,149 @@ function isLeaf(rec: RecNode): boolean {
   return rec.whole || rec.children === null
 }
 
-function addSubs(node: TrieNode, hits: Set<CoarseSub>): void {
-  if (node.sub !== null) hits.add(node.sub)
-  else if (node.subs !== null) for (const sub of node.subs) hits.add(sub)
+function newNode(): TrieNode {
+  return { regs: null, children: null }
 }
 
-function addSubtree(node: TrieNode, hits: Set<CoarseSub>): void {
-  addSubs(node, hits)
-  if (node.children !== null) {
-    for (const child of node.children.values()) addSubtree(child, hits)
-  }
-}
-
-// Walks the trie children of `node` against the matching keys of `prev`
-// and `next` (both plain objects). A key is unchanged only if both sides
-// hold the same value and agree on whether the key exists, so `in` reads
-// and added/removed undefined-valued keys are covered.
-function collectChanged(
-  node: TrieNode,
-  prev: Record<string, unknown>,
-  next: Record<string, unknown>,
-  hits: Set<CoarseSub>,
-): void {
-  for (const [key, child] of node.children!) {
-    const pv = prev[key]
-    const nv = next[key]
-    if (Object.is(pv, nv) && (pv !== undefined || key in prev === key in next))
-      continue
-    addSubs(child, hits)
-    if (child.children === null) continue
-    if (isPlainObject(pv) && isPlainObject(nv)) {
-      collectChanged(child, pv, nv, hits)
+function add(node: TrieNode, rec: RecNode, reg: Reg): void {
+  for (const [key, childRec] of rec.children!) {
+    let children = node.children
+    if (children === null) children = node.children = new Map()
+    let child = children.get(key)
+    if (child === undefined) children.set(key, (child = newNode()))
+    if (isLeaf(childRec)) {
+      if (child.regs === null) child.regs = [reg]
+      else child.regs.push(reg)
+      reg.entries++
     } else {
-      for (const grandchild of child.children.values()) {
-        addSubtree(grandchild, hits)
-      }
+      add(child, childRec, reg)
     }
   }
+}
+
+// Drops dead registrations and empty nodes below `node`. Returns whether
+// `node` itself is left empty.
+function compact(node: TrieNode): boolean {
+  const regs = node.regs
+  if (regs !== null) {
+    let n = 0
+    for (let i = 0; i < regs.length; i++) {
+      const reg = regs[i]
+      if (reg.live) regs[n++] = reg
+    }
+    if (n === 0) node.regs = null
+    else regs.length = n
+  }
+  const children = node.children
+  if (children !== null) {
+    for (const [key, child] of children) {
+      if (compact(child)) children.delete(key)
+    }
+    if (children.size === 0) node.children = null
+  }
+  return node.regs === null && node.children === null
 }
 
 export function createSegmentIndex(): SegmentIndex {
-  // Each sub maps to the trie nodes holding it, or null for a wildcard.
-  const all = new Map<CoarseSub, TrieNode[] | null>()
+  const all = new Map<CoarseSub, Reg>()
   const wildcards = new Set<CoarseSub>()
-  const root: TrieNode = {
-    sub: null,
-    subs: null,
-    children: null,
-    parent: null,
-    key: '',
+  const root = newNode()
+  let liveEntries = 0
+  let deadEntries = 0
+  let stamp = 0
+
+  const addRegs = (node: TrieNode, hits: CoarseSub[]): void => {
+    const regs = node.regs
+    if (regs === null) return
+    for (let i = 0; i < regs.length; i++) {
+      const reg = regs[i]
+      if (reg.live && reg.stamp !== stamp) {
+        reg.stamp = stamp
+        hits.push(reg.sub)
+      }
+    }
   }
 
-  const add = (
+  const addSubtree = (node: TrieNode, hits: CoarseSub[]): void => {
+    addRegs(node, hits)
+    if (node.children !== null) {
+      for (const child of node.children.values()) addSubtree(child, hits)
+    }
+  }
+
+  // Walks the trie children of `node` against the matching keys of `prev`
+  // and `next` (both plain objects). A key is unchanged only if both sides
+  // hold the same value and agree on whether the key exists, so `in` reads
+  // and added/removed undefined-valued keys are covered.
+  const collectChanged = (
     node: TrieNode,
-    rec: RecNode,
-    sub: CoarseSub,
-    leaves: TrieNode[],
+    prev: Record<string, unknown>,
+    next: Record<string, unknown>,
+    hits: CoarseSub[],
   ): void => {
-    for (const [key, childRec] of rec.children!) {
-      let children = node.children
-      if (children === null) children = node.children = new Map()
-      let child = children.get(key)
-      if (child === undefined) {
-        child = { sub, subs: null, children: null, parent: node, key }
-        children.set(key, child)
-        if (isLeaf(childRec)) {
-          leaves.push(child)
-          continue
-        }
-        child.sub = null
-      }
-      if (isLeaf(childRec)) {
-        if (child.subs !== null) child.subs.add(sub)
-        else if (child.sub === null) child.sub = sub
-        else {
-          child.subs = new Set([child.sub, sub])
-          child.sub = null
-        }
-        leaves.push(child)
+    for (const [key, child] of node.children!) {
+      const pv = prev[key]
+      const nv = next[key]
+      if (
+        Object.is(pv, nv) &&
+        (pv !== undefined || key in prev === key in next)
+      )
+        continue
+      addRegs(child, hits)
+      if (child.children === null) continue
+      if (isPlainObject(pv) && isPlainObject(nv)) {
+        collectChanged(child, pv, nv, hits)
       } else {
-        add(child, childRec, sub, leaves)
+        for (const grandchild of child.children.values()) {
+          addSubtree(grandchild, hits)
+        }
       }
-    }
-  }
-
-  const removeFrom = (leaf: TrieNode, sub: CoarseSub): void => {
-    if (leaf.sub === sub) {
-      leaf.sub = null
-    } else {
-      const subs = leaf.subs
-      if (subs === null || !subs.delete(sub) || subs.size > 0) return
-      leaf.subs = null
-    }
-    let node = leaf
-    while (
-      node.sub === null &&
-      node.subs === null &&
-      node.children === null
-    ) {
-      const parent = node.parent
-      if (parent === null) return
-      const siblings = parent.children!
-      siblings.delete(node.key)
-      if (siblings.size > 0) return
-      parent.children = null
-      node = parent
     }
   }
 
   const index: Omit<SegmentIndex, 'size'> = {
     register(sub: CoarseSub): void {
       if (all.has(sub)) return
+      const reg: Reg = { sub, live: true, stamp: 0, entries: 0 }
+      all.set(sub, reg)
       const paths = sub.paths
       if (paths === null || isLeaf(paths)) {
-        all.set(sub, null)
         wildcards.add(sub)
       } else {
-        const leaves: TrieNode[] = []
-        add(root, paths, sub, leaves)
-        all.set(sub, leaves)
+        add(root, paths, reg)
+        liveEntries += reg.entries
       }
     },
 
     unregister(sub: CoarseSub): void {
-      const leaves = all.get(sub)
-      if (leaves === undefined) return
+      const reg = all.get(sub)
+      if (reg === undefined) return
       all.delete(sub)
-      if (leaves === null) wildcards.delete(sub)
-      else for (const leaf of leaves) removeFrom(leaf, sub)
+      reg.live = false
+      if (reg.entries === 0) {
+        wildcards.delete(sub)
+        return
+      }
+      liveEntries -= reg.entries
+      deadEntries += reg.entries
+      // Compacting once dead entries outnumber live ones keeps the trie
+      // within twice its live size, at amortized O(1) per entry.
+      if (deadEntries > liveEntries) {
+        compact(root)
+        deadEntries = 0
+      }
     },
 
     collect(prev: unknown, next: unknown): readonly CoarseSub[] {
       if (all.size === 0) return EMPTY
       if (!isPlainObject(prev) || !isPlainObject(next))
         return Array.from(all.keys())
-      const hits = new Set<CoarseSub>(wildcards)
-      if (root.children !== null) collectChanged(root, prev, next, hits)
-      return hits.size > 0 ? Array.from(hits) : EMPTY
+      const hits: CoarseSub[] = Array.from(wildcards)
+      if (root.children !== null) {
+        stamp++
+        collectChanged(root, prev, next, hits)
+      }
+      return hits.length > 0 ? hits : EMPTY
     },
   }
 
