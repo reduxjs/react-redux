@@ -160,8 +160,9 @@ describe('coarse path index', () => {
 
   it('re-runs for any change inside an enumerated object', () => {
     const { store, add, rename } = makeStore()
-    const { text } = renderCounted(store, (s) =>
-      Object.keys(s.items ?? {}).length,
+    const { text } = renderCounted(
+      store,
+      (s) => Object.keys(s.items ?? {}).length,
     )
 
     rtl.act(() => {

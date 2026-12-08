@@ -147,7 +147,7 @@ describe('promotion with unchanged results', () => {
     )
     expect(container.textContent).toBe('true')
     rtl.act(() => {
-        store.dispatch(setSelf(2))
+      store.dispatch(setSelf(2))
     })
     expect(container.textContent).toBe('false')
     expect(renders).toBe(2)

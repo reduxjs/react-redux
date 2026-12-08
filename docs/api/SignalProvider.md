@@ -64,7 +64,7 @@ Standard Redux usage with `combineReducers` or Redux Toolkit's `configureStore` 
 
 #### Every dispatch runs a state diff
 
-Before notifying subscribers, `<SignalProvider>` compares the previous and next state and updates the changed path signals. This is a structural walk of the changed portions of the state, and adds some work to each dispatch in exchange for skipping selector re-runs in components. See the [`useSignalSelector` performance notes](./useSignalSelector.md#performance-characteristics) for the tradeoffs.
+Before notifying subscribers, `<SignalProvider>` compares the previous and next state, updates the changed path signals, and looks up which hooks read the changed paths. This is a structural walk of the changed portions of the state, and adds some work to each dispatch in exchange for skipping selector re-runs in components. See the [`useSignalSelector` performance notes](./useSignalSelector.md#performance-characteristics) for the tradeoffs.
 
 #### The signal graph is keyed to the store
 

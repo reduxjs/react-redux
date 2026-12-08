@@ -161,9 +161,7 @@ describe('SegmentIndex', () => {
     index.register(whole)
     index.register(leaf)
 
-    expect(index.collect(prev, { ...prev, a: { v: 1, w: 2 } })).toEqual([
-      whole,
-    ])
+    expect(index.collect(prev, { ...prev, a: { v: 1, w: 2 } })).toEqual([whole])
   })
 
   it('treats an array as a leaf: any new array reference is a change', () => {
@@ -299,7 +297,11 @@ describe('runProbe', () => {
 
   it('in production, returns arrays of primitives raw and keeps object elements proxied', () => {
     const items = Object.freeze([Object.freeze({ id: 1 })])
-    const mixed = Object.freeze({ list: Object.freeze([1, 2, 3]), items, pick: items[0] })
+    const mixed = Object.freeze({
+      list: Object.freeze([1, 2, 3]),
+      items,
+      pick: items[0],
+    })
     const env = process.env.NODE_ENV
     process.env.NODE_ENV = 'production'
     try {
@@ -456,8 +458,9 @@ describe('runProbe', () => {
       })
 
       it('keeps a result that depends on the key count correct', () => {
-        const selectCount = createSelector([(s: M) => s.msgs.unread], (u) =>
-          Object.keys(u).length,
+        const selectCount = createSelector(
+          [(s: M) => s.msgs.unread],
+          (u) => Object.keys(u).length,
         )
         expect(twice(selectCount)).toEqual([2, 2])
       })
@@ -517,7 +520,9 @@ describe('runProbe', () => {
         expect(probeRun(chat, same).value).toBe(true)
         probeRun(chat, scanMentions)
         expect(probeRun(chat, same).value).toBe(true)
-        expect(probeRun(chat, (s) => s.users.u1.last === s.chat.mentions.m1).value).toBe(true)
+        expect(
+          probeRun(chat, (s) => s.users.u1.last === s.chat.mentions.m1).value,
+        ).toBe(true)
       })
 
       it('keeps a memo holding a collection reached through another path equal to fresh reads', () => {
@@ -554,7 +559,6 @@ describe('runProbe', () => {
       })
     })
   })
-
 
   it('records a nested object returned in the result as a whole read', () => {
     const { value, record } = probeRun(state, (s) => ({
@@ -612,10 +616,7 @@ describe('runProbe', () => {
   })
 
   it('does not record symbol reads', () => {
-    const { record } = probeRun(
-      state,
-      (s) => (s as any)[Symbol.toStringTag],
-    )
+    const { record } = probeRun(state, (s) => (s as any)[Symbol.toStringTag])
 
     expect(record.root.children).toBeNull()
   })
@@ -671,9 +672,7 @@ describe('runProbe', () => {
         delete writable.b.nested.deep
       }).toThrow(/delete property 'deep'/)
       expect(() => s.list.slice().sort()).not.toThrow()
-      expect(() => (s.list as number[]).sort()).toThrow(
-        /must not mutate state/,
-      )
+      expect(() => (s.list as number[]).sort()).toThrow(/must not mutate state/)
       expect(() => Object.defineProperty(s, 'z', { value: 1 })).toThrow(
         /define property 'z'/,
       )

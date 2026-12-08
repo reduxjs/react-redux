@@ -84,21 +84,32 @@ The return value of the selector function. Returned values are always plain Redu
 ### How it works
 
 1. On the first run, the selector is called with a tracking proxy wrapping the state. Every field the selector reads (`state.todos`, `todo.completed`, and so on) is recorded as a dependency path.
-2. On every dispatch, [`<SignalProvider>`](./SignalProvider.md) diffs the previous and next state and marks the changed paths.
+2. On every dispatch, [`<SignalProvider>`](./SignalProvider.md) diffs the previous and next state and finds the changed paths.
 3. The selector re-runs only if one of its recorded paths changed. If none did, the hook returns the cached result without calling the selector at all.
 4. Each run re-records dependencies from scratch, so selectors with conditional logic stay correct as their reads change.
+
+Tracking is set up in two steps. A newly mounted hook starts with a lightweight form that only records which paths the selector read. Once a re-run shows that the selector's inputs changed but its result did not, the hook switches to a more detailed form that makes those frequent no-op updates cheaper. Hooks that mount and unmount quickly (for example, on a screen switch) never pay for the detailed setup. Neither form misses an update. The detailed form can skip some re-runs that the lightweight form performs, so it only affects cost, not what your component renders.
 
 This is the same family of technique used by `proxy-memoize` and by fine-grained reactivity systems like Solid and Vue, applied to Redux state.
 
 ### When to use it
+
+In short: **you pay a little more at mount and much less per dispatch, unless the selector depends on a whole collection that keeps changing.**
 
 `useSignalSelector` helps most when:
 
 - Many components are mounted at once, each selecting small slices of a large state
 - Your app dispatches frequently, and most dispatches are irrelevant to most components
 - Selectors read narrow, deep paths (`state.entities.todos[id].completed`)
+- Selectors do real work over inputs that rarely change, while other parts of the state update often
 
-It helps least (and can cost slightly more than `useSelector`) when most dispatches change state that most components read anyway, or when selectors read broad swaths of the state. Tracked selector evaluation itself costs roughly 3-4x an untracked run, so the win comes from the runs that are _skipped_, not from the runs themselves.
+It helps least, and can cost more than `useSelector`, when:
+
+- Most dispatches change state that most components read anyway
+- Thousands of hooks mount and unmount often (large lists that are shown and hidden, or screen switches). Mounting costs somewhat more than with `useSelector`.
+- Many components each scan the same frequently changing collection, as in `Object.values(state.mentions)` inside a per-row selector. See [Enumerating collections](#enumerating-collections).
+
+A tracked selector run costs several times as much as an untracked run, so the win comes from the runs that are _skipped_, not from the runs themselves. Small apps with few subscribers will not see much difference either way.
 
 Because `useSelector` and `useSignalSelector` coexist under one `<SignalProvider>`, you can adopt it incrementally in the components with the highest subscription counts.
 
@@ -114,7 +125,7 @@ Because `useSelector` and `useSignalSelector` coexist under one `<SignalProvider
 - Server rendering and hydration via the `serverState` prop
 - Swapping the `store` prop on `<SignalProvider>`
 
-What is not supported is listed under [Hard constraints](#hard-constraints) below: mutating state, per-field tracking inside non-plain values (`Map`, `Set`, class instances) or a non-plain root state, and selectors that return the root state itself. Identity comparisons inside array method callbacks need [`unwrap`](#proxies-and-identity).
+What is not supported is listed under [Hard constraints](#hard-constraints) below: mutating state, per-field tracking inside non-plain values (`Map`, `Set`, class instances) or a non-plain root state, and selectors that return the root state itself. Identity comparisons inside the selector against references from outside it, or inside array method callbacks, need [`unwrap`](#proxies-and-identity).
 
 Beyond that, selectors that inspect the state objects themselves rather than reading data from them (property descriptors, prototypes, frozenness, reflection on the root state object) are outside what the hook is designed for. They may work, but are not guaranteed to update.
 
@@ -169,7 +180,7 @@ const current = useSignalSelector((state) =>
 )
 ```
 
-Elements _returned_ from array methods (`state.items.find(...)`, `state.items.filter(...)`, `state.items.map(x => x)`) are raw state objects, not proxies, so they compare correctly against outside references. Only the values you read directly off `state` and inside array method callbacks are proxied.
+Elements _returned_ from array methods (`state.items.find(...)`, `state.items.filter(...)`, `state.items.map(x => x)`) may be proxies or raw state objects inside the selector, so unwrap them too before comparing against an outside reference: `unwrap(state.items.find(...)) === previouslySavedItem`. Once the selector returns, everything is raw (see below).
 
 **Proxies never escape the selector.** The hook unwraps the selector's return value before handing it to React, so your components, effects, equality functions, and dispatched actions always see plain Redux state. `console.log` of a selector result shows plain data. For the same reason, avoid _storing_ a state object read during one selector run in an external variable for use later - the same rule as holding onto an Immer draft. Use `unwrap()` first if you need to do this.
 
@@ -190,7 +201,13 @@ Two consequences follow from this:
 
 Selectors that enumerate the root state's keys (`Object.keys(state)`, spreading `{...state}`) or otherwise read the root without narrowing to specific fields cannot be tracked at a useful granularity. They still work correctly, but re-evaluate more often and set up their tracking eagerly, costing more at mount. Narrow selectors are both the best practice and the fast path.
 
-Enumerating or spreading a _nested_ object (`{...state.user}`, `Object.keys(state.entities)`) is tracked precisely: the selector depends on the object's set of keys plus each field the spread copies.
+##### Enumerating collections
+
+Enumerating a _nested_ object (`Object.keys`, `Object.values`, `Object.entries`, spreading, `for...in`, `JSON.stringify`) makes the selector depend on that object as a whole: any change inside it re-runs the selector, as it would with `useSelector`. This is always correct, and for small objects like `{...state.user}` it costs little.
+
+It gets expensive when many components each enumerate the same collection that changes often. For example, a selector for each of 3000 list rows that counts `Object.values(state.mentions)` entries for its row: every new mention re-runs all 3000 selectors, and each tracked run costs more than an untracked `useSelector` run would. Selectors that enumerate a map of objects (such as a normalized `entities` table) also never switch to the detailed tracking form.
+
+To avoid this, keep the scan out of the per-row selector. Compute the derived value once (in a parent component, in a shared memoized selector, or in the reducer as a count stored in state), and have each row select its entry by id.
 
 ##### Aliased state objects
 
@@ -206,8 +223,10 @@ When the [selector stability check](./useSelector.md#selector-result-stability) 
 
 #### Performance characteristics
 
-- **Tracked evaluation costs roughly 3-4x an untracked run.** The payoff is the dispatches where the selector does not run at all. Apps where most dispatches are irrelevant to most components come out well ahead; apps where every dispatch touches state that every component reads gain nothing and pay the diff cost inside each dispatch.
-- **Array methods track elements by identity, and scan callbacks by column.** `find`, `findLast`, `filter`, and `map` return _raw_ elements, each with a dependency on that element's identity: replacing the element (which any immutable update to it does) re-runs the selector, but the individual fields you read off a returned element are not tracked separately. `slice` also returns raw elements and depends on the array as a whole. Scan callbacks (`find(item => item.done)`, `some`, `every`, `findIndex`, and so on) depend on the one column they read rather than every field of every element. Reads two levels deep inside a callback (`item.meta.done`), and methods that are not overridden (`forEach`, `reduce`, `flatMap`), fall back to depending on the array as a whole - still correct, just coarser. Direct index access (`state.items[0].name`) keeps full field-level precision.
+- **Tracked evaluation costs several times an untracked run.** The payoff is the dispatches where the selector does not run at all. Apps where most dispatches are irrelevant to most components come out well ahead; apps where every dispatch touches state that every component reads gain nothing and pay the diff cost inside each dispatch.
+- **Mounting costs more than with `useSelector`.** Each hook runs its selector with tracking and registers its dependencies when it mounts. In our benchmarks, mounting a 3000-row list took about 20% longer than with `useSelector`, and screen switches up to about 20% longer, while later dispatches were much cheaper.
+- **Selectors whose result changes on almost every dispatch stay on the lightweight tracking form.** They still skip the dispatches that do not touch their inputs, but each re-run costs more than one under the detailed form.
+- **Array methods track elements by identity, and scan callbacks by column, once a hook uses the detailed tracking form.** Before that, reading an array depends on the array as a whole. `find`, `findLast`, `filter`, and `map` return _raw_ elements, each with a dependency on that element's identity: replacing the element (which any immutable update to it does) re-runs the selector, but the individual fields you read off a returned element are not tracked separately. `slice` also returns raw elements and depends on the array as a whole. Scan callbacks (`find(item => item.done)`, `some`, `every`, `findIndex`, and so on) depend on the one column they read rather than every field of every element. Reads two levels deep inside a callback (`item.meta.done`), and methods that are not overridden (`forEach`, `reduce`, `flatMap`), fall back to depending on the array as a whole - still correct, just coarser. Direct index access (`state.items[0].name`) keeps full field-level precision.
 - **Conditional selectors track only the branch they took.** Dependencies are re-recorded from scratch on every run, so a selector like `state.mode === 'a' ? state.a.x : state.b.y` depends on `mode` and on whichever of `a.x` or `b.y` it read most recently. Switching branches drops the old branch's paths.
 
 ### Migrating an app with a bundler alias

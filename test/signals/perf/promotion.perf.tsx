@@ -1,5 +1,10 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { createElement as h, memo, type ComponentType, type ReactNode } from 'react'
+import {
+  createElement as h,
+  memo,
+  type ComponentType,
+  type ReactNode,
+} from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { legacy_createStore, type Reducer, type Store } from 'redux'
@@ -32,8 +37,16 @@ const GLOBAL_KEYS = [
 const ALL_ARMS: Arm[] = [
   { name: 'stock', signals: false, globals: {} },
   { name: 'signals', signals: true, globals: {} },
-  { name: 'cap10', signals: true, globals: { __REACT_REDUX_SIGNALS_PROMOTE_CAP__: 10 } },
-  { name: 'coarse', signals: true, globals: { __REACT_REDUX_SIGNALS_COARSE_ONLY__: true } },
+  {
+    name: 'cap10',
+    signals: true,
+    globals: { __REACT_REDUX_SIGNALS_PROMOTE_CAP__: 10 },
+  },
+  {
+    name: 'coarse',
+    signals: true,
+    globals: { __REACT_REDUX_SIGNALS_COARSE_ONLY__: true },
+  },
 ]
 const ARMS = process.env.PERF_ARMS
   ? ALL_ARMS.filter((a) => process.env.PERF_ARMS!.split(',').includes(a.name))
@@ -49,7 +62,8 @@ const applyArm = (arm: Arm) => {
 
 const resetCounters = () => {
   if (counters === null) return
-  for (const key of Object.keys(counters) as (keyof typeof counters)[]) counters[key] = 0
+  for (const key of Object.keys(counters) as (keyof typeof counters)[])
+    counters[key] = 0
 }
 
 const seeded = (seed: number) => () => {
@@ -79,9 +93,13 @@ function runShape<S>(
       applyArm(arm)
       resetCounters()
       const store = legacy_createStore(reducer)
-      const useSel = (arm.signals ? useSignalSelector : stockUseSelector) as UseSel
+      const useSel = (
+        arm.signals ? useSignalSelector : stockUseSelector
+      ) as UseSel
       const App = makeApp(useSel)
-      const Provider = (arm.signals ? SignalProvider : StockProvider) as ComponentType<{
+      const Provider = (
+        arm.signals ? SignalProvider : StockProvider
+      ) as ComponentType<{
         store: Store<S>
         children: ReactNode
       }>
@@ -96,7 +114,8 @@ function runShape<S>(
         if (errors.length > 0) throw errors[0]
       }
       const sample: Sample = {}
-      const record = (label: string, ms: number) => (sample[label] ??= []).push(ms)
+      const record = (label: string, ms: number) =>
+        (sample[label] ??= []).push(ms)
       let t = performance.now()
       flushSync(() => root.render(h(Provider, { store, children: h(App) })))
       record('mount', performance.now() - t)
@@ -121,8 +140,13 @@ function runShape<S>(
     }
   }
 
-  const labels = [...new Set(Object.values(results).flatMap((r) => r.samples.flatMap(Object.keys)))]
-  const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length)
+  const labels = [
+    ...new Set(
+      Object.values(results).flatMap((r) => r.samples.flatMap(Object.keys)),
+    ),
+  ]
+  const mean = (xs: number[]) =>
+    xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length)
   const table: Record<string, Record<string, string>> = {}
   const summary: Record<string, Record<string, number>> = {}
   for (const [arm, r] of Object.entries(results)) {
@@ -140,20 +164,28 @@ function runShape<S>(
     row['total/run'] = total / r.samples.length
     row['ms/dispatch'] = total / Math.max(1, dispatches)
     const c = r.counters[0] as Record<string, number>
-    const perRun = (k: string) => (c[k] ?? 0)
+    const perRun = (k: string) => c[k] ?? 0
     row.trackedEvals = perRun('trackedEvals')
     row.probeEvals = perRun('probeEvals')
     row.promotions = perRun('promotions')
     row.keptCoarse = perRun('keptCoarse')
     summary[arm] = row
     table[arm] = Object.fromEntries(
-      Object.entries(row).map(([k, v]) => [k, Number.isInteger(v) ? String(v) : v.toFixed(2)]),
+      Object.entries(row).map(([k, v]) => [
+        k,
+        Number.isInteger(v) ? String(v) : v.toFixed(2),
+      ]),
     )
   }
-  console.log(`\n=== ${shapeName} (${ROUNDS} rounds, NODE_ENV=${process.env.NODE_ENV}) ===`)
+  console.log(
+    `\n=== ${shapeName} (${ROUNDS} rounds, NODE_ENV=${process.env.NODE_ENV}) ===`,
+  )
   console.table(table)
   mkdirSync(OUT_DIR, { recursive: true })
-  writeFileSync(`${OUT_DIR}/${shapeName}.json`, JSON.stringify({ summary, results }, null, 1))
+  writeFileSync(
+    `${OUT_DIR}/${shapeName}.json`,
+    JSON.stringify({ summary, results }, null, 1),
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -173,7 +205,8 @@ const tickerInit = (): TickerState => {
 const tickerReducer: Reducer<TickerState> = (state = tickerInit(), action) => {
   if (action.type !== 'tick') return state
   const byId = { ...state.prices.byId }
-  for (const id of (action as unknown as { ids: string[] }).ids) byId[id] = { price: byId[id].price + 1 }
+  for (const id of (action as unknown as { ids: string[] }).ids)
+    byId[id] = { price: byId[id].price + 1 }
   return { prices: { byId }, ticks: state.ticks + 1 }
 }
 const tickerApp = (useSel: UseSel) => {
@@ -182,7 +215,12 @@ const tickerApp = (useSel: UseSel) => {
     return h('li', null, price)
   })
   const ids = Array.from({ length: TICKER_ROWS }, (_, i) => `s${i}`)
-  return () => h('ul', null, ids.map((id) => h(Row, { key: id, id })))
+  return () =>
+    h(
+      'ul',
+      null,
+      ids.map((id) => h(Row, { key: id, id })),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -191,7 +229,9 @@ const tickerApp = (useSel: UseSel) => {
 // the whole sidebar remounts every fourth cycle.
 
 interface SidebarState {
-  channels: { byId: Record<string, { name: string; memberIds: string[]; lastAt: number }> }
+  channels: {
+    byId: Record<string, { name: string; memberIds: string[]; lastAt: number }>
+  }
   users: { byId: Record<string, { name: string }> }
   presence: Record<string, boolean>
   mentions: Record<string, { channelId: string }>
@@ -207,7 +247,10 @@ const sidebarInit = (): SidebarState => {
   for (let c = 0; c < CHANNELS; c++) {
     byId[`c${c}`] = {
       name: `channel ${c}`,
-      memberIds: Array.from({ length: 5 }, () => `u${Math.floor(random() * USERS)}`),
+      memberIds: Array.from(
+        { length: 5 },
+        () => `u${Math.floor(random() * USERS)}`,
+      ),
       lastAt: 0,
     }
   }
@@ -218,7 +261,8 @@ const sidebarInit = (): SidebarState => {
     presence[`u${u}`] = random() < 0.5
   }
   const mentions: SidebarState['mentions'] = {}
-  for (let m = 0; m < 300; m++) mentions[`m${m}`] = { channelId: `c${Math.floor(random() * CHANNELS)}` }
+  for (let m = 0; m < 300; m++)
+    mentions[`m${m}`] = { channelId: `c${Math.floor(random() * CHANNELS)}` }
   return {
     channels: { byId },
     users: { byId: users },
@@ -229,33 +273,59 @@ const sidebarInit = (): SidebarState => {
     ui: { current: 'c0', sidebar: true },
   }
 }
-const touchChannel = (state: SidebarState, id: string): SidebarState['channels'] => ({
-  byId: { ...state.channels.byId, [id]: { ...state.channels.byId[id], lastAt: state.channels.byId[id].lastAt + 1 } },
+const touchChannel = (
+  state: SidebarState,
+  id: string,
+): SidebarState['channels'] => ({
+  byId: {
+    ...state.channels.byId,
+    [id]: {
+      ...state.channels.byId[id],
+      lastAt: state.channels.byId[id].lastAt + 1,
+    },
+  },
 })
 let mentionSeq = 1000
-const sidebarReducer: Reducer<SidebarState> = (state = sidebarInit(), action) => {
+const sidebarReducer: Reducer<SidebarState> = (
+  state = sidebarInit(),
+  action,
+) => {
   const a = action as unknown as { type: string; id: string; mention: boolean }
   switch (a.type) {
     case 'switch': {
       const mentions = { ...state.mentions }
-      for (const [k, m] of Object.entries(mentions)) if (m.channelId === a.id) delete mentions[k]
-      return { ...state, mentions, unread: { ...state.unread, [a.id]: 0 }, ui: { ...state.ui, current: a.id } }
+      for (const [k, m] of Object.entries(mentions))
+        if (m.channelId === a.id) delete mentions[k]
+      return {
+        ...state,
+        mentions,
+        unread: { ...state.unread, [a.id]: 0 },
+        ui: { ...state.ui, current: a.id },
+      }
     }
     case 'current':
       return {
         ...state,
         channels: touchChannel(state, state.ui.current),
-        messages: { ...state.messages, [state.ui.current]: (state.messages[state.ui.current] ?? 0) + 1 },
+        messages: {
+          ...state.messages,
+          [state.ui.current]: (state.messages[state.ui.current] ?? 0) + 1,
+        },
       }
     case 'background':
       return {
         ...state,
         channels: touchChannel(state, a.id),
         unread: { ...state.unread, [a.id]: (state.unread[a.id] ?? 0) + 1 },
-        mentions: a.mention ? { ...state.mentions, [`m${mentionSeq++}`]: { channelId: a.id } } : state.mentions,
+        mentions: a.mention
+          ? { ...state.mentions, [`m${mentionSeq++}`]: { channelId: a.id } }
+          : state.mentions,
       }
     case 'presence':
-      return { ...state, presence: { ...state.presence, [a.id]: !state.presence[a.id] } }
+      return {
+        ...state,
+        presence: { ...state.presence, [a.id]: !state.presence[a.id] },
+      }
     case 'sidebar':
       return { ...state, ui: { ...state.ui, sidebar: !state.ui.sidebar } }
     default:
@@ -269,16 +339,34 @@ const selectRowView = (s: SidebarState, id: string) => {
   let mentions = 0
   for (const m of Object.values(s.mentions)) if (m.channelId === id) mentions++
   const names = ch.memberIds.slice(0, 3).map((u) => s.users.byId[u].name)
-  return { name: ch.name, online, mentions, names: names.join(', '), unread: s.unread[id] ?? 0 }
+  return {
+    name: ch.name,
+    online,
+    mentions,
+    names: names.join(', '),
+    unread: s.unread[id] ?? 0,
+  }
 }
 const sidebarApp = (useSel: UseSel) => {
   const Row = memo(({ id }: { id: string }) => {
     const view = useSel((s: SidebarState) => selectRowView(s, id), shallowEqual)
     const current = useSel((s: SidebarState) => s.ui.current === id)
-    return h('li', { className: current ? 'cur' : '' }, view.name, view.online, view.mentions, view.unread)
+    return h(
+      'li',
+      { className: current ? 'cur' : '' },
+      view.name,
+      view.online,
+      view.mentions,
+      view.unread,
+    )
   })
   const ids = Array.from({ length: CHANNELS }, (_, i) => `c${i}`)
-  const Sidebar = () => h('ul', null, ids.map((id) => h(Row, { key: id, id })))
+  const Sidebar = () =>
+    h(
+      'ul',
+      null,
+      ids.map((id) => h(Row, { key: id, id })),
+    )
   return () => {
     const visible = useSel((s: SidebarState) => s.ui.sidebar)
     return visible ? h(Sidebar) : null
@@ -311,7 +399,12 @@ const paneInit = (): PaneState => {
       lists[`c${c}`].push(id)
     }
   }
-  return { messages: { byId }, lists, users: { byId: users }, ui: { current: 'c0' } }
+  return {
+    messages: { byId },
+    lists,
+    users: { byId: users },
+    ui: { current: 'c0' },
+  }
 }
 let paneSeq = 0
 const paneReducer: Reducer<PaneState> = (state = paneInit(), action) => {
@@ -323,7 +416,9 @@ const paneReducer: Reducer<PaneState> = (state = paneInit(), action) => {
       const id = `new${paneSeq++}`
       return {
         ...state,
-        messages: { byId: { ...state.messages.byId, [id]: { author: 'u1', text: 'new' } } },
+        messages: {
+          byId: { ...state.messages.byId, [id]: { author: 'u1', text: 'new' } },
+        },
         lists: { ...state.lists, [a.id]: [...state.lists[a.id], id] },
       }
     }
@@ -341,7 +436,11 @@ const paneApp = (useSel: UseSel) => {
   })
   const Pane = ({ channel }: { channel: string }) => {
     const ids = useSel((s: PaneState) => s.lists[channel])
-    return h('ul', null, ids.map((id) => h(Row, { key: id, id })))
+    return h(
+      'ul',
+      null,
+      ids.map((id) => h(Row, { key: id, id })),
+    )
   }
   return () => {
     const current = useSel((s: PaneState) => s.ui.current)
@@ -353,7 +452,10 @@ describe('promotion policy microbenchmarks', () => {
   it('ticker', () => {
     runShape('ticker', tickerReducer, tickerApp, ({ timed }, random) => {
       for (let d = 0; d < 200; d++) {
-        const ids = Array.from({ length: 20 }, () => `s${Math.floor(random() * TICKER_ROWS)}`)
+        const ids = Array.from(
+          { length: 20 },
+          () => `s${Math.floor(random() * TICKER_ROWS)}`,
+        )
         timed(d < 5 ? `tick${d}` : 'tick', { type: 'tick', ids })
       }
     })
@@ -367,9 +469,16 @@ describe('promotion policy microbenchmarks', () => {
         for (let i = 0; i < 3; i++) timed('current', { type: 'current' })
         for (let i = 0; i < 4; i++) {
           const mention = random() < 0.3
-          timed(mention ? 'mention' : 'background', { type: 'background', id: pick(), mention })
+          timed(mention ? 'mention' : 'background', {
+            type: 'background',
+            id: pick(),
+            mention,
+          })
         }
-        timed('presence', { type: 'presence', id: `u${Math.floor(random() * USERS)}` })
+        timed('presence', {
+          type: 'presence',
+          id: `u${Math.floor(random() * USERS)}`,
+        })
         if (cycle % 4 === 3) {
           timed('hide', { type: 'sidebar' })
           timed('show', { type: 'sidebar' })
@@ -385,7 +494,13 @@ describe('promotion policy microbenchmarks', () => {
         timed('switch', { type: 'switch', id: channel })
         for (let i = 0; i < 8; i++) {
           const background = random() < 0.25
-          const label = background ? 'background' : i === 0 ? 'msg1' : i === 1 ? 'msg2' : 'later'
+          const label = background
+            ? 'background'
+            : i === 0
+              ? 'msg1'
+              : i === 1
+                ? 'msg2'
+                : 'later'
           timed(label, {
             type: 'message',
             id: background ? `c${(cycle + 5) % PANE_CHANNELS}` : channel,

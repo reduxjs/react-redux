@@ -472,7 +472,9 @@ const useSignalSelectorImpl = <S, R>(
     // invalidate the snapshot cache and notify: getSnapshot re-runs the
     // selector during render and surfaces or dissolves the error.
     // The caller checks that the root is a plain object (probeable).
-    const rerunCoarse = (state: S & object): 'changed' | 'unchanged' | 'threw' => {
+    const rerunCoarse = (
+      state: S & object,
+    ): 'changed' | 'unchanged' | 'threw' => {
       const prevUngateable = ungateable
       let changed: boolean
       try {

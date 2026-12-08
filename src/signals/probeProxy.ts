@@ -90,7 +90,9 @@ function isRawArray(value: object): boolean {
     raw = true
     for (let i = 0; i < value.length; i++) {
       const item: unknown = value[i]
-      if (typeof item === 'object' ? item !== null : typeof item === 'function') {
+      if (
+        typeof item === 'object' ? item !== null : typeof item === 'function'
+      ) {
         raw = false
         break
       }
