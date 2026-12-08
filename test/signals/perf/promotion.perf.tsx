@@ -106,10 +106,17 @@ function runShape<S>(
       const container = document.createElement('div')
       document.body.appendChild(container)
       const errors: unknown[] = []
-      const root = createRoot(container, {
-        onUncaughtError: (error) => errors.push(error),
-        onCaughtError: (error) => errors.push(error),
-      })
+      // React 18's types lack the error callbacks React 19 added, so the
+      // options go through a variable to skip the excess property check.
+      const pushError = (error: unknown) => {
+        errors.push(error)
+      }
+      const rootOptions = {
+        onUncaughtError: pushError,
+        onCaughtError: pushError,
+        onRecoverableError: pushError,
+      }
+      const root = createRoot(container, rootOptions)
       const failOnError = () => {
         if (errors.length > 0) throw errors[0]
       }
