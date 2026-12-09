@@ -215,7 +215,60 @@ Enumerating a _nested_ object (`Object.keys`, `Object.values`, `Object.entries`,
 
 It gets expensive when many components each enumerate the same collection that changes often. For example, a selector for each of 3000 list rows that counts `Object.values(state.mentions)` entries for its row: every new mention re-runs all 3000 selectors, and each tracked run costs more than an untracked `useSelector` run would. Selectors that enumerate a map of objects (such as a normalized `entities` table) also never switch to the detailed tracking form.
 
-To avoid this, keep the scan out of the per-row selector. Compute the derived value once (in a parent component, in a shared memoized selector, or in the reducer as a count stored in state), and have each row select its entry by id.
+To avoid this, keep the scan out of the per-row selector. Compute the derived value once, and have each row select its entry by id in a separate `useSignalSelector` call:
+
+```ts
+// ❌ Every row scans all mentions, and re-runs on every new mention
+const view = useSignalSelector(
+  (state) => ({
+    name: state.channels.entities[id].name,
+    mentions: Object.values(state.mentions).filter((m) => m.channelId === id)
+      .length,
+  }),
+  shallowEqual,
+)
+
+// ⚠️ The scan runs once, but this selector still reads all of `state.mentions`
+//    through the memoized selector, so every row's selector still re-runs
+const selectMentionCounts = createSelector(
+  [(state) => state.mentions],
+  (mentions) => {
+    const counts: Record<string, number> = {}
+    for (const m of Object.values(mentions)) {
+      counts[m.channelId] = (counts[m.channelId] ?? 0) + 1
+    }
+    return counts
+  },
+)
+const view = useSignalSelector(
+  (state) => ({
+    name: state.channels.entities[id].name,
+    mentions: selectMentionCounts(state)[id] ?? 0,
+  }),
+  shallowEqual,
+)
+
+// ✅ The row's main selector no longer depends on mentions. Only the small
+//    count selector re-runs on a new mention, and it returns a number.
+const name = useSignalSelector((state) => state.channels.entities[id].name)
+const mentions = useSignalSelector(
+  (state) => selectMentionCounts(state)[id] ?? 0,
+)
+```
+
+A counter stored in state by the reducer (`state.mentionCounts[channelId]`) works as well, and lets each row depend on its own entry only.
+
+In a benchmark sidebar of 3000 rows, the mean time to handle a new mention was:
+
+| Row selectors                                 | `useSelector` | `useSignalSelector` |
+| :-------------------------------------------- | ------------: | ------------------: |
+| Each row scans `state.mentions`               |         38 ms |              102 ms |
+| Memoized counts, read inside the row selector |         20 ms |               92 ms |
+| Memoized counts, read in their own hook       |         22 ms |               21 ms |
+
+The middle version is the usual fix for `useSelector`, but does little for `useSignalSelector`, because the row selector's dependency on the whole collection is what makes it re-run.
+
+In development, `useSignalSelector` logs a warning once when components using the same selector each enumerate the same keyed collection (a nested object whose values are all objects, such as `state.mentions` above). It does not warn about the middle version, because a selector that reads one entry from a memoized lookup table looks the same to the hook either way.
 
 ##### Aliased state objects
 

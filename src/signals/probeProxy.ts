@@ -531,9 +531,22 @@ function isKeyedCollection(target: object): boolean {
   return keyed
 }
 
-function createInspector<T extends object>(target: T, nested: boolean): T {
+// Development only: inspectors in recording mode note the keyed
+// collections a selector enumerates and let the run finish, so a memoized
+// selector caches its result. They have their own cache: a memo warmed
+// with them must not hit for `selectorEnumeratesCollection`, whose verdict
+// decides promotion.
+const recordingInspectorCache = new WeakMap<object, object>()
+let recordedCollections: Set<object> | null = null
+
+function createInspector<T extends object>(
+  target: T,
+  nested: boolean,
+  recording = false,
+): T {
+  const cache = recording ? recordingInspectorCache : inspectorCache
   if (nested) {
-    const cached = inspectorCache.get(target)
+    const cached = cache.get(target)
     if (cached) return cached as T
   }
 
@@ -549,7 +562,9 @@ function createInspector<T extends object>(target: T, nested: boolean): T {
           : Reflect.get(target, prop)
       }
       const value = (target as Record<string, unknown>)[prop]
-      return isGuardable(value) ? createInspector(value, true) : value
+      return isGuardable(value)
+        ? createInspector(value, true, recording)
+        : value
     },
 
     has(_obj, prop) {
@@ -558,8 +573,12 @@ function createInspector<T extends object>(target: T, nested: boolean): T {
 
     ownKeys(_obj) {
       if (nested && isKeyedCollection(target)) {
-        inspectionEnumerated = true
-        throw ENUMERATION_FOUND
+        if (recording) {
+          recordedCollections?.add(target)
+        } else {
+          inspectionEnumerated = true
+          throw ENUMERATION_FOUND
+        }
       }
       return Reflect.ownKeys(target)
     },
@@ -590,10 +609,66 @@ function createInspector<T extends object>(target: T, nested: boolean): T {
   }) as T
 
   if (nested) {
-    inspectorCache.set(target, proxy)
+    cache.set(target, proxy)
     registerProxyTarget(proxy as object, target)
   }
   return proxy
+}
+
+/**
+ * Development only. Run `selector` against recording inspectors over
+ * `state` and return the nested keyed collections it enumerated. A nested
+ * object gets the same inspector on every call, so a shared memoized
+ * selector enumerates a given collection on the first call only.
+ * @param state - The root state object (plain object)
+ * @param selector - The selector to inspect
+ * @returns The enumerated collections, or null if the selector threw
+ */
+export function findEnumeratedCollections<T extends object>(
+  state: T,
+  selector: (state: T) => unknown,
+): Set<object> | null {
+  const found = new Set<object>()
+  const outer = recordedCollections
+  recordedCollections = found
+  try {
+    selector(createInspector(state, false, true))
+    return found
+  } catch {
+    return null
+  } finally {
+    recordedCollections = outer
+  }
+}
+
+/**
+ * Development only. The keyed collections a probe record depends on as a
+ * whole: leaves of the path tree whose value in `state` is a keyed
+ * collection, mapped to their paths.
+ * @param state - The state the record was made against
+ * @param root - The record's path tree
+ * @returns Collection objects and their paths, empty if there are none
+ */
+export function keyedCollectionLeaves(
+  state: object,
+  root: RecNode,
+): Map<object, string> {
+  const leaves = new Map<object, string>()
+  const walk = (obj: object, rec: RecNode, path: string): void => {
+    if (rec.children === null) return
+    for (const [key, child] of rec.children) {
+      const value = (obj as Record<string, unknown>)[key]
+      if (!isGuardable(value)) continue
+      const childPath = path === '' ? key : `${path}.${key}`
+      if (child.whole || child.children === null) {
+        if (isKeyedCollection(value)) leaves.set(value, childPath)
+      } else {
+        walk(value, child, childPath)
+      }
+    }
+  }
+  if (!root.whole) walk(state, root, '')
+  return leaves
 }
 
 /**

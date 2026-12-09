@@ -27,6 +27,7 @@ import { untrackResult } from './untrack'
 import { isPlainObject } from './objects'
 import { createPromotionPolicy } from './promotionPolicy'
 import { counters } from './counters'
+import { noteCommittedHook } from './patternWarnings'
 
 const refEquality: EqualityFn<any> = Object.is
 
@@ -138,6 +139,9 @@ const useSignalSelectorImpl = <S, R>(
     let ungateable = false
     // State ref that probePaths/currentResult were probed against.
     let probedState: unknown = null
+    // Development only: removes this hook from the shared-enumeration
+    // counts (see patternWarnings) when it unsubscribes.
+    let releasePatternCheck: (() => void) | null = null
     // State ref that currentResult was last computed against. getSnapshot
     // compares it to store.getState() to catch dispatches whose listener
     // notification hasn't arrived yet.
@@ -732,6 +736,17 @@ const useSignalSelectorImpl = <S, R>(
             } else {
               coarseSub = { paths: probePaths, onCoarseHit }
               registry.segmentIndex.register(coarseSub)
+              if (
+                process.env.NODE_ENV !== 'production' &&
+                isPlainObject(probedState)
+              ) {
+                releasePatternCheck = noteCommittedHook(
+                  registry,
+                  probedState as S & object,
+                  probePaths,
+                  currentSelector as (state: S & object) => R,
+                )
+              }
             }
           }
         }
@@ -743,6 +758,13 @@ const useSignalSelectorImpl = <S, R>(
         return () => {
           notifyReact = null
           if (counters !== null) counters.hooksUnmounted++
+          if (
+            process.env.NODE_ENV !== 'production' &&
+            releasePatternCheck !== null
+          ) {
+            releasePatternCheck()
+            releasePatternCheck = null
+          }
           if (coarseSub !== null) {
             registry.segmentIndex.unregister(coarseSub)
             coarseSub = null
