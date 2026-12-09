@@ -8,6 +8,7 @@ import {
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { legacy_createStore, type Reducer, type Store } from 'redux'
+import { createSelector } from 'reselect'
 import { describe, it } from 'vitest'
 import {
   Provider as StockProvider,
@@ -354,9 +355,36 @@ const selectRowView = (s: SidebarState, id: string) => {
     unread: s.unread[id] ?? 0,
   }
 }
-const sidebarApp = (useSel: UseSel) => {
+const makeSelectMentionCounts = () =>
+  createSelector([(s: SidebarState) => s.mentions], (mentions) => {
+    const counts: Record<string, number> = {}
+    for (const m of Object.values(mentions)) counts[m.channelId] = (counts[m.channelId] ?? 0) + 1
+    return counts
+  })
+const selectRowViewWithoutMentions = (s: SidebarState, id: string) => {
+  const ch = s.channels.byId[id]
+  let online = 0
+  for (const u of ch.memberIds) if (s.presence[u]) online++
+  const names = ch.memberIds.slice(0, 3).map((u) => s.users.byId[u].name)
+  return { name: ch.name, online, names: names.join(', '), unread: s.unread[id] ?? 0 }
+}
+type SidebarVariant = 'enumerate' | 'memo' | 'split'
+const sidebarApp = (variant: SidebarVariant) => (useSel: UseSel) => {
+  const selectCounts = makeSelectMentionCounts()
+  const useRowView = (id: string) => {
+    if (variant === 'enumerate') return useSel((s: SidebarState) => selectRowView(s, id), shallowEqual)
+    if (variant === 'memo') {
+      return useSel(
+        (s: SidebarState) => ({ ...selectRowViewWithoutMentions(s, id), mentions: selectCounts(s)[id] ?? 0 }),
+        shallowEqual,
+      )
+    }
+    const view = useSel((s: SidebarState) => selectRowViewWithoutMentions(s, id), shallowEqual)
+    const mentions = useSel((s: SidebarState) => selectCounts(s)[id] ?? 0)
+    return { ...view, mentions }
+  }
   const Row = memo(({ id }: { id: string }) => {
-    const view = useSel((s: SidebarState) => selectRowView(s, id), shallowEqual)
+    const view = useRowView(id)
     const current = useSel((s: SidebarState) => s.ui.current === id)
     return h(
       'li',
@@ -468,8 +496,9 @@ describe('promotion policy microbenchmarks', () => {
     })
   })
 
-  it('sidebar', () => {
-    runShape('sidebar', sidebarReducer, sidebarApp, ({ timed }, random) => {
+  it.each<SidebarVariant>(['enumerate', 'memo', 'split'])('sidebar %s', (variant) => {
+    const shapeName = variant === 'enumerate' ? 'sidebar' : `sidebar-${variant}`
+    runShape(shapeName, sidebarReducer, sidebarApp(variant), ({ timed }, random) => {
       const pick = () => `c${Math.floor(random() * CHANNELS)}`
       for (let cycle = 0; cycle < 16; cycle++) {
         timed('switch', { type: 'switch', id: pick() })
