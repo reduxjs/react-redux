@@ -61,6 +61,7 @@ You do not need `unwrap` for:
 
 - **Selector return values.** The hook unwraps them automatically - components, equality functions, and effects always receive plain state values.
 - **Direct comparisons between two values both read from `state` in the same selector run**, such as `state.items[1] === state.current` or `state.items.includes(state.current)`. Inside an array method callback you do need it, on both sides: `state.items.find((item) => unwrap(item) === unwrap(state.current))`. See [Proxies and identity](./useSignalSelector.md#proxies-and-identity).
+- **Elements returned from array methods** (`find`, `filter`, `map`, `slice`, ...) **and values read after enumerating an object** (`Object.values`, `Object.entries`, spreading). These are already the raw state objects, and the hook records a dependency that covers reads inside them.
 - **Anything in `useSelector`.** The standard hook never sees proxies; `unwrap` is a pass-through there.
 
 :::caution

@@ -168,11 +168,11 @@ const selected = useSignalSelector((state) => {
 
 See [`unwrap`](./unwrap.md) for details.
 
-Comparing two values that were both read from `state` in the same selector run works without unwrapping when both are direct reads: `state.items[1] === state.current`, `state.items.indexOf(state.current)`, and `state.items.includes(state.current)` all behave as with raw state. Inside the callback of an array method (`find`, `filter`, `some`, `every`, `map`, ...), the element passed to the callback can be a different proxy than a direct read of the same object returns, so the comparison can be false even when both sides are the same state object. Unwrap **both** sides inside array method callbacks:
+Comparing two values that were both read from `state` in the same selector run works without unwrapping when both are direct reads: `state.items[1] === state.current`, `state.items.indexOf(state.current)`, and `state.items.includes(state.current)` all behave as with raw state. Inside the callback of an array method (`find`, `filter`, `some`, `every`, `map`, ...), the element passed to the callback is a separate proxy, so comparing it by reference is false even when both sides are the same state object. Unwrap **both** sides inside array method callbacks:
 
 ```ts
 const current = useSignalSelector((state) =>
-  // ❌ can be false for the matching item
+  // ❌ false for the matching item
   // state.items.find((item) => item === state.current)
 
   // ✅
@@ -180,7 +180,11 @@ const current = useSignalSelector((state) =>
 )
 ```
 
-Elements _returned_ from array methods (`state.items.find(...)`, `state.items.filter(...)`, `state.items.map(x => x)`) may be proxies or raw state objects inside the selector, so unwrap them too before comparing against an outside reference: `unwrap(state.items.find(...)) === previouslySavedItem`. Once the selector returns, everything is raw (see below).
+Elements _returned_ from array methods (`find`, `findLast`, `filter`, `map`, `slice`, `concat`) are the raw state objects. `state.items.find(...) === previouslySavedItem` works without `unwrap`, and a returned element can be used as a `Map` or `WeakMap` key or passed to a memoized selector. Because a direct read is a proxy, a returned element does not equal a direct read of the same object: `state.items.find(...) === state.current` is `false`.
+
+Values read from a nested object after the same selector run enumerated it (`Object.values(state.byId)`, `Object.entries`, `Object.keys`, spreading) are also raw, including later direct reads such as `state.byId.a` in that run. A proxy for the same object read earlier in the run, or held by a memoized selector from an earlier run, does not equal them.
+
+Every comparison above gives the same answer in both tracking forms (see [How it works](#how-it-works)). One reference is unspecified: inside a selector, an array of strings or numbers (such as `state.ids`) may or may not be the same object as the array in state. Its elements compare the same either way, so compare contents, not the array reference. Once the selector returns, everything is raw (see below).
 
 **Proxies never escape the selector.** The hook unwraps the selector's return value before handing it to React, so your components, effects, equality functions, and dispatched actions always see plain Redux state. `console.log` of a selector result shows plain data. For the same reason, avoid _storing_ a state object read during one selector run in an external variable for use later - the same rule as holding onto an Immer draft. Use `unwrap()` first if you need to do this.
 
