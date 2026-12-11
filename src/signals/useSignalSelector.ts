@@ -604,14 +604,21 @@ const useSignalSelectorImpl = <S, R>(
       const state = store.getState()
       if (!isPlainObject(state)) return false
       try {
-        const raw = runProbe(state, (proxy) =>
-          untrackResult(currentSelector(proxy as S)),
-        )
-        return equalityFnRef.current(currentResult, raw)
+        return equalityFnRef.current(currentResult, runUnregistered(state))
       } catch {
         return false
       }
     }
+
+    // Runs the selector outside both tiers: nothing it reads is
+    // registered. A plain-object root still goes through a probe proxy,
+    // so the selector sees the same values and identities as in the
+    // tiers (a scan callback gets the shared element proxy, not the raw
+    // element).
+    const runUnregistered = (state: unknown): R =>
+      isPlainObject(state)
+        ? runProbe(state, (proxy) => untrackResult(currentSelector(proxy as S)))
+        : untrackResult(currentSelector(state as S))
 
     // --- Mount seeding ---
     // Probe the selector's coarse footprint and seed the initial value.
@@ -625,7 +632,7 @@ const useSignalSelectorImpl = <S, R>(
     // bridge from StrictMode's useMemo double-invoke would orphan the
     // computed and permanently anchor path signals in the registry.
     // Until subscribe builds the deep tier, getSnapshot serves values by
-    // running the raw selector (see the unbuilt branch below).
+    // running the selector unregistered (see the unbuilt branch below).
     const initialState = store.getState()
     if (isPlainObject(initialState)) {
       probe(initialState as S & object)
@@ -633,7 +640,7 @@ const useSignalSelectorImpl = <S, R>(
       // Non-plain root: can't probe it (methods called through a proxy
       // over a Map, Set or class instance would run with the proxy as
       // `this` and lose internal-slot access). getSnapshot's unbuilt path runs
-      // the raw selector during render (throw-on-mount parity);
+      // the selector on raw state during render (throw-on-mount parity);
       // subscribe() builds the deep tier on commit.
       ungateable = true
     }
@@ -661,13 +668,13 @@ const useSignalSelectorImpl = <S, R>(
       // built hook's listeners may not have been notified (deferred
       // notification, e.g. RTK's autoBatchEnhancer). A render landing in
       // that gap must still see current state, the same way stock
-      // useSelector reads store.getState() directly. Recompute against
-      // RAW state with no dependency changes, cached per state ref. When
+      // useSelector reads store.getState() directly. Recompute with
+      // runUnregistered, cached per state ref. When
       // the notification arrives the effect re-evaluates, finds the
       // value equal, and stays quiet. A throw propagates into render —
       // stock parity.
       //
-      // Raw state does not guarantee a proxy-free result: a selector can
+      // The result is untracked even for a non-plain root: a selector can
       // close over values captured during an earlier tracked evaluation
       // (RTK Query's `lastValue` ref holds the previous default result,
       // whose `data` is a tracking proxy when `selectFromResult` is
@@ -676,7 +683,7 @@ const useSignalSelectorImpl = <S, R>(
       if (state !== lastSnapshotState) {
         lastSnapshotState = state
         if (counters !== null) counters.rawEvals++
-        adopt(untrackResult(currentSelector(state as S)))
+        adopt(runUnregistered(state))
       }
       return currentResult
     }
@@ -754,8 +761,8 @@ const useSignalSelectorImpl = <S, R>(
       // Hydration snapshot. `<SignalProvider serverState>` records the
       // state the server rendered against; the client store may already
       // have moved on, and returning its current value would produce a
-      // hydration mismatch. Runs the raw selector against the server
-      // state — no proxies, no signals, nothing to register — and
+      // hydration mismatch. Runs the selector against the server state
+      // with runUnregistered — no signals, nothing to register — and
       // caches per server-state reference so repeated calls in one
       // hydration pass return an identical result.
       getServerSnapshot(): R {
@@ -766,7 +773,7 @@ const useSignalSelectorImpl = <S, R>(
         const state = getServerState()
         if (state !== lastServerState) {
           lastServerState = state
-          serverResult = untrackResult(currentSelector(state as S))
+          serverResult = runUnregistered(state)
         }
         return serverResult as R
       },
