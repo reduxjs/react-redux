@@ -296,7 +296,7 @@ describe('enumeration collapse (unit)', () => {
       h.stop()
     })
 
-    it('subset including an object child that is then traversed: precise leaf dep', () => {
+    it('subset including an object child that is then read inside: the raw child is an identity dep', () => {
       const h = harness((s) =>
         Object.keys(s.user)
           .filter((k) => k === 'address')
@@ -305,28 +305,30 @@ describe('enumeration collapse (unit)', () => {
       expect(h.computed.get()).toEqual(['Springfield'])
 
       const paths = h.registry.debugPaths()
-      expect(paths).toContain('user.address.city')
-      expect(paths).not.toContain('user.address')
+      expect(paths).toContain('user.address')
+      expect(paths).not.toContain('user.address.city')
 
+      h.dispatch(setUserName('Alicia'))
+      expect(h.evals()).toBe(1)
       h.dispatch((s) => ({
         ...s,
         user: { ...s.user, address: { ...s.user.address, zip: '99999' } },
       }))
-      expect(h.evals()).toBe(1)
-      h.dispatch(setUserCity('Ogdenville'))
       expect(h.evals()).toBe(2)
+      h.dispatch(setUserCity('Ogdenville'))
+      expect(h.evals()).toBe(3)
       h.stop()
     })
   })
 
   describe('mixed access in one evaluation', () => {
-    it('spread plus a deeper read: collapse is a superset, deep read still tracked', () => {
+    it('spread plus a deeper read: the child is raw after the spread and the collapse covers it', () => {
       const h = harness((s) => ({ ...s.user, city: s.user.address.city }))
       h.computed.get()
 
       const paths = h.registry.debugPaths()
       expect(paths).toContain('user')
-      expect(paths).toContain('user.address.city')
+      expect(paths).not.toContain('user.address.city')
       expect(paths).not.toContain('user.name')
 
       h.dispatch(setUserName('Alicia'))

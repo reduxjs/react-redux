@@ -350,8 +350,6 @@ describe('runProbe', () => {
     expect(spread.value.a).toBe(state.a)
   })
 
-  // Enumeration marks objects raw module-wide, so each scan test builds
-  // its own state instead of sharing `state` with the other tests.
   describe('nested enumeration', () => {
     const makeState = () =>
       Object.freeze({
@@ -359,60 +357,46 @@ describe('runProbe', () => {
         b: Object.freeze({ value: 2, nested: Object.freeze({ deep: 3 }) }),
       })
 
-    it('records the enumerated object as a whole read and returns its children raw afterwards', () => {
+    it('records the enumerated object as a whole read and returns its children raw for the rest of the run', () => {
       const scanned = makeState()
       let firstB: unknown
       const first = probeRun(scanned, (s) => {
         firstB = s.b
-        return [s.a.value, Object.values(s.b)]
+        const values = Object.values(s.b)
+        return [s.a.value, values, s.b.nested === scanned.b.nested]
       })
 
-      expect(first.value).toEqual([1, [2, scanned.b.nested]])
+      expect(first.value).toEqual([1, [2, scanned.b.nested], true])
       expect(first.record.enumerated).toBe(false)
       expect(footprint(first.record.root)).toEqual(['a.value', 'b*'])
 
       // The enumerated object keeps its proxy, so reselect inputs that
-      // cached it still match.
+      // cached it still match. Its children are proxies again in a new run.
       const second = probeRun(scanned, (s) => [
         s.b === firstB,
         s.b.nested === scanned.b.nested,
         s.b.nested.deep,
       ])
-      expect(second.value).toEqual([true, true, 3])
-      expect(footprint(second.record.root)).toEqual(['b.nested*'])
+      expect(second.value).toEqual([true, false, 3])
+      expect(footprint(second.record.root)).toEqual(['b.nested.deep'])
     })
 
-    it('returns an enumerated keyed collection raw afterwards', () => {
-      const scanned = Object.freeze({
-        byId: Object.freeze({
-          m1: Object.freeze({ x: 1 }),
-          m2: Object.freeze({ x: 2 }),
-        }),
-      })
-      probeRun(scanned, (s) => Object.values(s.byId).length)
-
-      const { value, record } = probeRun(scanned, (s) => [
-        s.byId === scanned.byId,
-        s.byId.m1 === scanned.byId.m1,
-      ])
-      expect(value).toEqual([true, true])
-      expect(footprint(record.root)).toEqual(['byId*'])
-    })
-
-    it('returns descendants of an enumerated object raw from any path', () => {
+    it("returns only the enumerated object's own values raw", () => {
       const shared = Object.freeze({ v: 1 })
       const scanned = Object.freeze({
         a: Object.freeze({ k: shared }),
         b: Object.freeze({ k: shared }),
       })
-      probeRun(scanned, (s) => Object.keys(s.a).length)
+      const { value, record } = probeRun(scanned, (s) => {
+        Object.keys(s.a)
+        return [s.a.k.v, s.a.k === shared, s.b.k === shared]
+      })
 
-      const { value, record } = probeRun(scanned, (s) => s.b.k === shared)
-      expect(value).toBe(true)
-      expect(footprint(record.root)).toEqual(['b.k*'])
+      expect(value).toEqual([1, true, false])
+      expect(footprint(record.root)).toEqual(['a*', 'b.k'])
     })
 
-    it('keeps the proxy of an object read before the enumeration in the same run', () => {
+    it('hands out raw values after the enumeration even if a proxy was read before it', () => {
       const scanned = Object.freeze({
         a: Object.freeze({
           m1: Object.freeze({ x: 1 }),
@@ -421,10 +405,10 @@ describe('runProbe', () => {
       })
       const { value, record } = probeRun(scanned, (s) => {
         const m1 = s.a.m1
-        return Object.values(s.a).includes(m1)
+        return [Object.values(s.a).includes(m1), s.a.m1 === scanned.a.m1]
       })
 
-      expect(value).toBe(true)
+      expect(value).toEqual([false, true])
       expect(footprint(record.root)).toEqual(['a*'])
     })
 
@@ -466,8 +450,9 @@ describe('runProbe', () => {
       })
     })
 
-    // A memo can hold a proxy from an earlier run. Once a scan has run,
-    // a fresh read of the same object must still `===` that held proxy.
+    // A memo can hold a proxy from an earlier run. In a later run, a fresh
+    // read of the same object must still `===` that held proxy. Only reads
+    // after a scan in the same run are raw.
     describe('objects proxied before a later scan', () => {
       const makeChat = () => {
         const m1 = Object.freeze({ x: 1 })
@@ -496,7 +481,7 @@ describe('runProbe', () => {
         expect(probeRun(chat, same).value).toBe(true)
       })
 
-      it('keeps a memo hit after a scan in the same run equal to fresh reads', () => {
+      it('hands out a raw entry after a scan in the same run even when a memo holds its proxy', () => {
         const { state: chat } = makeChat()
         const selectM1 = createSelector([(s: C) => s.chat], (c) => ({
           m: c.mentions.m1,
@@ -507,7 +492,7 @@ describe('runProbe', () => {
           scanMentions(s)
           return selectM1(s).m === s.chat.mentions.m1
         })
-        expect(value).toBe(true)
+        expect(value).toBe(false)
       })
 
       it('keeps a memo that reached an entry through another path equal to fresh reads', () => {

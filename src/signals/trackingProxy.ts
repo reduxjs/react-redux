@@ -147,10 +147,13 @@ export function finalizeDependencies(
       const [pathKey, value] = record.leaves[i]
       registry.getOrCreate(pathKey, value).get()
     }
+    // These objects were handed out raw, so reads inside them were not
+    // tracked: depend on each one's version signal even if a proxy of it
+    // was traversed elsewhere.
     for (let i = 0; i < record.objects.length; i++) {
       const [pathKey, value] = record.objects[i]
       registry.ensurePrefix(pathKey)
-      tracker.accessedObjects.set(pathKey, value)
+      registry.getOrCreate(pathKey, value).get()
     }
   }
 
@@ -404,23 +407,24 @@ export function createTrackingProxy<T extends object>(
           return value
         }
 
-        // Return cached child proxy (createTrackingProxy checks cache internally).
-        const childProxy = createTrackingProxy(
-          value as object,
-          pathKey,
-          registry,
-        )
-
-        // Enumeration in progress on this object: defer the prefix and
-        // leaf-object bookkeeping to finalizeDependencies.
+        // Enumeration in progress on this object: its values are handed
+        // out raw, as in the probe tier, and finalizeDependencies registers
+        // either the object's version signal or each value's.
         const enumeration = currentEnumeration()
         if (enumeration !== undefined) {
           if (!enumeration.keysRead.has(prop as string)) {
             enumeration.keysRead.add(prop as string)
             enumeration.objects.push([pathKey, value as object])
           }
-          return childProxy
+          return value
         }
+
+        // Return cached child proxy (createTrackingProxy checks cache internally).
+        const childProxy = createTrackingProxy(
+          value as object,
+          pathKey,
+          registry,
+        )
 
         // Register in prefix index (for hasPrefix/diff tracking) but DON'T
         // create a signal. This avoids allocating signals for intermediate

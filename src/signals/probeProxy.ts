@@ -1,6 +1,13 @@
+import {
+  type ArrayMethodDeps,
+  isOverriddenArrayMethod,
+  type OverriddenMethod,
+  runArrayMethod,
+} from './arrayMethodOverrides'
 import { throwStateMutationError } from './mutationError'
 import { isPlainObject } from './objects'
 import {
+  getProbeTarget,
   PROBE_TARGET,
   registerProxyTarget,
   shellDescriptor,
@@ -62,22 +69,11 @@ interface RunRecord extends ProbeRecord {
   wholes: number
 }
 
-function newRec(run: number): Rec {
-  return { children: null, whole: false, seen: run, wholeSeen: 0, kidsSeen: 0 }
-}
-
-function isGuardable(value: unknown): value is object {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    (Array.isArray(value) || isPlainObject(value))
-  )
-}
-
 // An array is recorded whole, so a proxy over it only matters for the
 // identity of the objects inside it and, in development, for the write
 // guard. Production returns arrays of primitives raw, which saves a trap
-// per element read. The verdict is cached per array, since state arrays
+// per element read. The tracked tier proxies them, so the identity of such
+// an array inside a selector is unspecified; its elements compare the same. The verdict is cached per array, since state arrays
 // are immutable.
 const primitiveArrays = new WeakMap<object, boolean>()
 
@@ -102,6 +98,18 @@ function isRawArray(value: object): boolean {
   return raw
 }
 
+function newRec(run: number): Rec {
+  return { children: null, whole: false, seen: run, wholeSeen: 0, kidsSeen: 0 }
+}
+
+function isGuardable(value: unknown): value is object {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (Array.isArray(value) || isPlainObject(value))
+  )
+}
+
 const PROBE_NODE: unique symbol = Symbol('probe node')
 
 // The record of the probe run in progress, and an id for that run. Nodes
@@ -110,106 +118,6 @@ const PROBE_NODE: unique symbol = Symbol('probe node')
 let currentRecord: RunRecord | null = null
 let currentRun = 0
 let runCounter = 0
-let currentRoot: object | null = null
-let runDepth = 0
-
-// Objects below an object whose keys a selector enumerated. A scan reads
-// every entry, and a proxy per entry would trap on each of those reads.
-// An enumerated object is recorded whole, so nothing below it needs
-// recording, and later runs get these objects raw. State is immutable, so
-// the mark holds for the object's lifetime.
-//
-// Every object has one form for its lifetime as seen by later runs: a
-// proxy (it has a node) or raw. A memoized selector may hold a proxy
-// from an earlier run, and a fresh read of the same object must `===`
-// it. So an object is marked raw only if it has no node and nothing
-// below it has one: nothing can hold a proxy of it.
-//
-// An enumerated keyed collection (every value an object) always has a
-// node, since it was enumerated through its proxy. It is marked raw with
-// everything below it, so later scans run without traps, when every
-// holder of a proxy below it must have reached that proxy through the
-// collection's ancestors: no node involved was ever reached at a second
-// path. The nodes of the collection, of the objects below it and of its
-// ancestors are then dropped at the end of the outermost run, so memos
-// keyed on those proxies miss once. Until then, a raw object that still
-// has a node is handed out as its proxy.
-//
-// Any other enumerated object keeps its proxy: result functions often
-// spread an entity (`{ ...post }`), and if that marked the entity raw,
-// the next run would hand reselect a raw object where it cached the
-// proxy, costing an extra recompute and render for every changed entity.
-const rawObjects = new WeakSet<object>()
-
-// Objects walked by `markScanned` that stayed proxied. State is
-// immutable, so walking them again would find nothing new.
-const walkedObjects = new WeakSet<object>()
-
-// Objects whose nodes are dropped when the outermost run ends.
-let pendingDrops: object[] = []
-
-function childValues(obj: object): unknown[] {
-  return Array.isArray(obj) ? obj : Object.values(obj)
-}
-
-// Marks every object below `obj` that nothing holds a proxy of raw.
-// Objects that stay proxied are collected in `pinned`. Returns whether
-// `obj` itself is raw.
-function markFree(obj: object, pinned: object[]): boolean {
-  if (rawObjects.has(obj)) return true
-  if (walkedObjects.has(obj)) {
-    pinned.push(obj)
-    return false
-  }
-  let free = !nodeCache.has(obj)
-  for (const value of childValues(obj)) {
-    if (isGuardable(value) && !markFree(value, pinned)) free = false
-  }
-  if (free) {
-    rawObjects.add(obj)
-  } else {
-    walkedObjects.add(obj)
-    pinned.push(obj)
-  }
-  return free
-}
-
-function markScanned(node: ProbeNode): void {
-  const parent = node.target
-  if (rawObjects.has(parent) || walkedObjects.has(parent)) return
-  const pinned: object[] = []
-  for (const value of childValues(parent)) {
-    if (isGuardable(value)) markFree(value, pinned)
-  }
-  if (!isKeyedCollection(parent)) return
-  walkedObjects.add(parent)
-  pinned.push(parent)
-  const ancestors = unaliasedAncestors(node)
-  if (ancestors === null) return
-  for (const obj of pinned) {
-    if (nodeCache.get(obj)?.aliased) return
-  }
-  for (const obj of pinned) rawObjects.add(obj)
-  pendingDrops.push(...pinned, ...ancestors)
-}
-
-// The objects on the node's path from the current run's root state, or
-// null if the path no longer leads to the node or any of them has a node
-// reached at a second path.
-function unaliasedAncestors(node: ProbeNode): object[] | null {
-  const ancestors: object[] = []
-  let obj = currentRoot
-  for (const key of node.path) {
-    if (obj === null || !isGuardable(obj)) return null
-    if (obj !== currentRoot) {
-      if (nodeCache.get(obj)?.aliased) return null
-      ancestors.push(obj)
-    }
-    obj = (obj as Record<string, unknown>)[key] as object | null
-  }
-  return obj === node.target ? ancestors : null
-}
-
 const ROOT_PATH: readonly string[] = []
 
 // Below a node recorded whole this run every read is already covered, so
@@ -281,7 +189,8 @@ const nodeCache = new WeakMap<object, ProbeNode>()
  * recorded as a whole value: reads inside it record nothing finer, and
  * any change to its reference counts as a change. Non-plain objects
  * (Date, Map, class instances) are returned raw and recorded as leaves,
- * and so are objects marked raw by an enumeration (see `ownKeys`).
+ * and so are the values of an object enumerated earlier in the run (see
+ * `ownKeys`).
  *
  * An object reached at a second path in the same run keeps the proxy and
  * the path from its first read. The second path is still recorded as a
@@ -297,9 +206,9 @@ class ProbeNode implements ProxyHandler<object> {
   readonly proxy: object
   run = 0
   rec: Rec | null = null
-  // Reached at more than one path, so a proxy of it or of anything below
-  // it may be held through a path other than its current one.
-  aliased = false
+  // The run that enumerated this object's keys. For the rest of that run,
+  // its values are handed out raw (see `ownKeys`).
+  enumRun = 0
   lastKey: string | null = null
   lastRun = 0
   lastResult: unknown = undefined
@@ -361,15 +270,11 @@ class ProbeNode implements ProxyHandler<object> {
       // An alias of an object already read this run: it keeps its first
       // path, and this path is recorded as a leaf.
       childRec(rec, key)
-      if (child.parentPath !== this.path || child.key !== key) {
-        child.aliased = true
-      }
       return child
     } else if (child.parentPath !== this.path || child.key !== key) {
       if (child.key !== key || !samePath(child.parentPath!, this.path)) {
         child.path = [...this.path, key]
         child.key = key
-        child.aliased = true
       }
       child.parentPath = this.path
     }
@@ -397,22 +302,25 @@ class ProbeNode implements ProxyHandler<object> {
     const value = (target as Record<string, unknown>)[prop]
     const rec = this.recFor()
     let result: unknown = value
-    if (typeof value !== 'object' || value === null) {
+    if (typeof value === 'function') {
       if (rec !== null) childRec(rec, prop)
-    } else {
-      // An object with a node is always handed out as its proxy. That
-      // includes one marked raw this run: its node lives until the run
-      // ends, so `===` against proxies handed out earlier still holds.
-      const node = nodeCache.get(value)
-      if (node !== undefined) {
-        result = this.childNode(prop, value, rec, node).proxy
-      } else if (!isGuardable(value)) {
-        if (rec !== null) childRec(rec, prop)
-      } else if (!rawObjects.has(value) && !isRawArray(value)) {
-        result = this.childNode(prop, value, rec, undefined).proxy
-      } else if (rec !== null) {
-        setWhole(childRec(rec, prop))
+      // An array is recorded whole (see `recFor`), so its overridden
+      // methods run on the raw array exactly as in the tracked tier.
+      if (Array.isArray(target) && isOverriddenArrayMethod(prop)) {
+        const method = prop as OverriddenMethod
+        result = (...args: unknown[]) =>
+          runArrayMethod(target, method, args, probeArrayDeps)
       }
+    } else if (typeof value !== 'object' || value === null) {
+      if (rec !== null) childRec(rec, prop)
+    } else if (this.enumRun === currentRun && rec !== null) {
+      // `ownKeys` recorded this object whole, which covers the value.
+    } else if (!isGuardable(value)) {
+      if (rec !== null) childRec(rec, prop)
+    } else if (isRawArray(value)) {
+      if (rec !== null) setWhole(childRec(rec, prop))
+    } else {
+      result = this.childNode(prop, value, rec, nodeCache.get(value)).proxy
     }
     if (rec !== null) {
       this.lastKey = prop
@@ -431,15 +339,21 @@ class ProbeNode implements ProxyHandler<object> {
   }
 
   // Enumerating a nested object depends on its whole key set, so it is
-  // recorded whole and everything below it is marked raw (see
-  // `rawObjects`).
+  // recorded whole. For the rest of the run, a nested plain object hands
+  // out its values raw, as the tracked tier does: a scan over every entry
+  // then runs without a trap per entry field. Arrays and the root keep
+  // handing out proxies in both tiers.
   ownKeys(_shell: object): ArrayLike<string | symbol> {
     const rec = this.recFor()
     if (this.path === ROOT_PATH) {
       if (rec !== null) currentRecord!.enumerated = true
-    } else {
-      if (rec !== null) setWhole(rec)
-      markScanned(this)
+    } else if (rec !== null) {
+      setWhole(rec)
+      if (!Array.isArray(this.target)) {
+        this.enumRun = currentRun
+        // A proxy handed out by an earlier read must not be repeated.
+        this.lastRun = 0
+      }
     }
     return Reflect.ownKeys(this.target)
   }
@@ -522,11 +436,8 @@ export function runProbe<T extends object, R>(
   }
   const prevRecord = currentRecord
   const prevRun = currentRun
-  const prevRoot = currentRoot
   currentRecord = record
   currentRun = run
-  currentRoot = state
-  runDepth++
   let done = false
   try {
     const rootNode = new ProbeNode(state, ROOT_PATH, null, '')
@@ -547,11 +458,6 @@ export function runProbe<T extends object, R>(
     if (!done && reused) root.nodes = -1
     currentRecord = prevRecord
     currentRun = prevRun
-    currentRoot = prevRoot
-    if (--runDepth === 0 && pendingDrops.length > 0) {
-      for (const obj of pendingDrops) nodeCache.delete(obj)
-      pendingDrops = []
-    }
   }
 }
 
@@ -568,6 +474,22 @@ export function markEscaped(proxy: object): void {
   if (rec === null) return
   if (node.path === ROOT_PATH) currentRecord!.escaped = true
   else setWhole(rec)
+}
+
+// Array method runs in the probe tier. The array itself is recorded
+// whole when the method is read, which covers every element that leaves
+// it raw. A state proxy from elsewhere that a `map` callback returns
+// leaves raw too, so its whole value is recorded, as for a returned one.
+const probeArrayDeps: ArrayMethodDeps = {
+  recordsReads: false,
+  element: (target, index) => target[index],
+  mapped(value) {
+    markEscaped(value as object)
+    return getProbeTarget(value as object)
+  },
+  isStateProxy: (value) => getProbeTarget(value) !== undefined,
+  scanned() {},
+  readAll() {},
 }
 
 const ENUMERATION_FOUND: unique symbol = Symbol('enumeration found')

@@ -227,11 +227,23 @@ describe('proxies and identity', () => {
     expect(result).toBe(true)
   })
 
-  it('does not match inside a scan callback without unwrap after promotion', () => {
+  it('does not match a state proxy inside a scan callback without unwrap in either tier', () => {
     const result = renderInBothTiers(
       (s) => s.data.items.find((i) => i === s.data.current)?.id,
     )
-    expect(result).toEqual({ probeTier: 2, deepTier: undefined })
+    expect(result).toEqual({ probeTier: undefined, deepTier: undefined })
+  })
+
+  // Values read after enumerating their object are raw, so a proxy for the
+  // same object read earlier in the run, or held by a memoized selector from
+  // an earlier run, no longer compares equal.
+  it('does not match a value read before and after enumerating its object', () => {
+    const result = renderInBothTiers((s) => {
+      const before = s.data.current
+      Object.keys(s.data)
+      return before === s.data.current
+    })
+    expect(result).toEqual({ probeTier: false, deepTier: false })
   })
 })
 
