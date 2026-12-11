@@ -70,7 +70,6 @@
   },
   "dependencies": {
     "@types/use-sync-external-store": "^0.0.6",
-    "alien-signals": "^3.2.1",
     "use-sync-external-store": "^1.4.0"
   },
   "devDependencies": {
@@ -83,6 +82,7 @@
     "@types/prop-types": "^15.7.15",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
+    "alien-signals": "^3.2.1",
     "cross-env": "^7.0.3",
     "fast-check": "^4.10.3",
     "jsdom": "^25.0.1",

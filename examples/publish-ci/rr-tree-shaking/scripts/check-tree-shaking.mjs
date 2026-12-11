@@ -1,64 +1,131 @@
-// Scans the Vite build output and fails if any of the signals implementation
-// survived tree-shaking in an app that only uses the stock React-Redux API.
+// Fails if an app that only uses the stock React-Redux API ships any of the
+// signals implementation.
 //
-// The signals code lives on the main entry point next to the stock exports, so
-// every consumer relies on the bundler dropping it. That only works while the
-// signals modules have no module-level side effects. A refactor that adds one
-// (for example, destructuring the result of a top-level call) breaks it
-// silently, and this check is what catches that.
+// The main entry point re-exports the signals API. Its ESM files do that with
+// `export { ... } from './react-redux-signals...'`, so a bundler that honors
+// `sideEffects: false` drops the whole signals file when nothing uses it.
+// Parcel and Turbopack rely on that: they lose `/* @__PURE__ */` annotations
+// and keep stray module-level calls. The first check makes sure the published
+// main ESM files still have that shape and carry no signals code themselves.
+//
+// Vite and Webpack then build a stock-only app and scan the output. That
+// catches stock code that imports a signals module directly, which the
+// package check cannot see because the signals code then gets bundled into the
+// main file under a stock name.
 
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
+import { getSignalsMarkers, packageRoot } from './signals-markers.mjs'
 
-const distDir = path.resolve(import.meta.dirname, '..', 'dist', 'assets')
+const here = path.resolve(import.meta.dirname, '..')
 
-// Identifiers that exist only in the signals implementation. The build runs
-// unminified, so function and class names survive into the output.
-const forbidden = [
-  'createReactiveSystem',
-  'createPathSignalRegistry',
-  'createTrackingProxy',
-  'reconcileState',
-  'SignalProvider',
-  'useSignalSelector',
-  'alien-signals',
+const builds = [
+  // Unminified, so the declared names of signals functions and constants
+  // survive and can be checked as well as the strings.
+  { name: 'vite', dir: path.join(here, 'dist', 'assets'), identifiers: true },
+  // Minified the way an app ships it. Names are mangled, so only strings
+  // are checked.
+  { name: 'webpack', dir: path.join(here, 'dist-webpack'), identifiers: false },
 ]
 
 // Something the stock implementation always ships. If this is missing the
 // build did not include react-redux at all and the forbidden check proves
-// nothing.
-const required = ['useSyncExternalStoreWithSelector', 'ReactReduxContext']
-
-const files = (await readdir(distDir)).filter((f) => f.endsWith('.js'))
-if (files.length === 0) {
-  console.error(`No JS output found in ${distDir}. Did \`vite build\` run?`)
-  process.exit(1)
+// nothing. Webpack's output is minified, so its marker is a string.
+const required = {
+  vite: ['useSyncExternalStoreWithSelector', 'ReactReduxContext'],
+  webpack: ['react-redux-context'],
 }
 
-const output = (
-  await Promise.all(files.map((f) => readFile(path.join(distDir, f), 'utf8')))
-).join('\n')
+const { identifiers, strings } = await getSignalsMarkers()
 
-const missing = required.filter((marker) => !output.includes(marker))
-if (missing.length > 0) {
-  console.error(
-    'Build output does not look like a react-redux app. Missing markers:',
+async function readOutput(dir) {
+  const files = (await readdir(dir).catch(() => [])).filter((f) =>
+    f.endsWith('.js'),
   )
-  for (const marker of missing) console.error(`  - ${marker}`)
-  process.exit(1)
+  const code = await Promise.all(
+    files.map((f) => readFile(path.join(dir, f), 'utf8')),
+  )
+  return { files, output: code.join('\n') }
 }
 
-const leaked = forbidden.filter((marker) => output.includes(marker))
-if (leaked.length > 0) {
-  console.error('Signals code leaked into a stock-only build. Found:')
-  for (const marker of leaked) console.error(`  - ${marker}`)
+const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+const findLeaks = (output, checkIdentifiers) => {
+  const leaked = strings.filter((s) => output.includes(s))
+  if (checkIdentifiers) {
+    for (const name of identifiers) {
+      // Rolldown renames clashing top-level names to `name$1`.
+      if (new RegExp(`(?<![\\w$.])${escape(name)}(?:\\$\\d+)?(?![\\w$])`).test(output)) {
+        leaked.push(name)
+      }
+    }
+  }
+  return leaked
+}
+
+let failed = false
+
+const mainEsmFiles = [
+  { file: 'react-redux.mjs', identifiers: true },
+  { file: 'react-redux.legacy-esm.js', identifiers: true },
+  { file: 'react-redux.browser.mjs', identifiers: false },
+]
+const signalsReExport = /export\s*\{[^}]*\}\s*from\s*(['"])\.\/react-redux-signals[^'"]*\1;?/
+
+for (const { file, identifiers: checkIdentifiers } of mainEsmFiles) {
+  const code = await readFile(path.join(packageRoot, 'dist', file), 'utf8')
+  const reExport = code.match(signalsReExport)
+  if (!reExport) {
+    console.error(
+      `[package] dist/${file} does not re-export the signals API with \`export { ... } from './react-redux-signals...'\`.`,
+    )
+    failed = true
+    continue
+  }
+  const leaked = findLeaks(code.replace(reExport[0], ''), checkIdentifiers)
+  if (leaked.length > 0) {
+    console.error(`[package] dist/${file} contains signals code. Found:`)
+    for (const marker of leaked) console.error(`  - ${marker}`)
+    failed = true
+    continue
+  }
+  console.log(`[package] dist/${file} re-exports the signals bundle.`)
+}
+
+for (const build of builds) {
+  const { files, output } = await readOutput(build.dir)
+  if (files.length === 0) {
+    console.error(`[${build.name}] No JS output found in ${build.dir}.`)
+    failed = true
+    continue
+  }
+
+  const missing = required[build.name].filter((m) => !output.includes(m))
+  if (missing.length > 0) {
+    console.error(
+      `[${build.name}] Output does not look like a react-redux app. Missing: ${missing.join(', ')}`,
+    )
+    failed = true
+    continue
+  }
+
+  const leaked = findLeaks(output, build.identifiers)
+
+  if (leaked.length > 0) {
+    console.error(`[${build.name}] Signals code leaked into a stock-only build. Found:`)
+    for (const marker of leaked) console.error(`  - ${marker}`)
+    failed = true
+    continue
+  }
+
+  console.log(
+    `[${build.name}] Tree-shaking OK: ${Buffer.byteLength(output)} bytes, checked ${strings.length} strings${build.identifiers ? ` and ${identifiers.length} names` : ''}.`,
+  )
+}
+
+if (failed) {
   console.error(
-    '\nSomething in src/signals now has a module-level side effect that bundlers cannot drop.',
+    '\nSignals code is reaching apps that do not use it. See the comment at the top of this script.',
   )
   process.exit(1)
 }
-
-const bytes = Buffer.byteLength(output)
-console.log(
-  `Tree-shaking OK: ${files.length} file(s), ${bytes} bytes, no signals code present.`,
-)

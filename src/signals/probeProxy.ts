@@ -110,7 +110,7 @@ function isGuardable(value: unknown): value is object {
   )
 }
 
-const PROBE_NODE: unique symbol = Symbol('probe node')
+const PROBE_NODE: unique symbol = /* @__PURE__ */ Symbol('probe node')
 
 // The record of the probe run in progress, and an id for that run. Nodes
 // stamp the run id next to their RecNode so a read within the same run
@@ -468,8 +468,12 @@ export function runProbe<T extends object, R>(
  * @param proxy - A proxy found in the selector's result
  */
 export function markEscaped(proxy: object): void {
-  const node = Reflect.get(proxy, PROBE_NODE)
-  if (!(node instanceof ProbeNode)) return
+  // PROBE_NODE is private, so only a probe node's `get` trap returns a value
+  // for it. Checking for undefined instead of `instanceof ProbeNode` keeps
+  // `probeArrayDeps` from referencing the class, a cycle that stops
+  // Parcel's minifier from dropping both when signals are unused.
+  const node = Reflect.get(proxy, PROBE_NODE) as ProbeNode | undefined
+  if (node === undefined) return
   const rec = node.recFor()
   if (rec === null) return
   if (node.path === ROOT_PATH) currentRecord!.escaped = true
@@ -492,7 +496,8 @@ const probeArrayDeps: ArrayMethodDeps = {
   readAll() {},
 }
 
-const ENUMERATION_FOUND: unique symbol = Symbol('enumeration found')
+const ENUMERATION_FOUND: unique symbol =
+  /* @__PURE__ */ Symbol('enumeration found')
 
 // Per-check state shared by the inspector traps. Checks never nest: the
 // selector runs synchronously and inspectors are only handed out inside

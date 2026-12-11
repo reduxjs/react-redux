@@ -28,19 +28,17 @@ import { isPlainObject } from './objects'
 import { createPromotionPolicy } from './promotionPolicy'
 import { counters } from './counters'
 
-const { useRef, useMemo, useSyncExternalStore, useDebugValue } = React
-
 const refEquality: EqualityFn<any> = Object.is
 
 // Returned by the computed when the selector threw. A unique sentinel
 // (never a real result) so alien-signals sees the value as changed and
 // keeps propagating to the effect — returning the previous result would
 // cut off propagation and React would never be notified of the error.
-const SELECTOR_THREW = Symbol('selector threw') as unknown
+const SELECTOR_THREW = /* @__PURE__ */ Symbol('selector threw') as unknown
 
 // For a context value not built by <SignalProvider>. No cap and the
 // plain hit count, so the shared dispatch counters are never consulted.
-const DEFAULT_PROMOTION = createPromotionPolicy()
+const DEFAULT_PROMOTION = /* @__PURE__ */ createPromotionPolicy()
 
 /**
  * A React hook that selects state from a Redux store using signal-based
@@ -90,20 +88,20 @@ const useSignalSelectorImpl = <S, R>(
   // (idempotent ref write, same approach as React's
   // useSyncExternalStoreWithSelector). The selector itself lives in the
   // bridge; see setSelector.
-  const equalityFnRef = useRef(equalityFn)
+  const equalityFnRef = React.useRef(equalityFn)
   equalityFnRef.current = equalityFn
 
   // Dev-mode check settings. Per-hook `devModeChecks` overrides merge over
   // the Provider-level defaults, matching stock useSelector. Kept in refs
   // (idempotent render-phase writes) so the bridge closure always reads
   // the latest values.
-  const devModeChecksRef = useRef<Partial<DevModeChecks>>(devModeChecks)
+  const devModeChecksRef = React.useRef<Partial<DevModeChecks>>(devModeChecks)
   devModeChecksRef.current = devModeChecks
-  const contextRef = useRef(reduxContext)
+  const contextRef = React.useRef(reduxContext)
   contextRef.current = reduxContext
 
   // Create the signal bridge once (stable across renders)
-  const bridge = useMemo(() => {
+  const bridge = React.useMemo(() => {
     // Each bridge owns its selector, seeded from the render that created
     // it. A bridge built for a new store (or StrictMode's extra useMemo
     // call) never runs a selector that another bridge was handed.
@@ -800,18 +798,18 @@ const useSignalSelectorImpl = <S, R>(
   // selector identity; a store change made in a layout effect is then
   // rendered synchronously instead of waiting for the store listener.
   // Hand React a wrapper keyed on the selector so the two match.
-  const getSnapshot = useMemo(
+  const getSnapshot = React.useMemo(
     () => () => bridge.getSnapshot(),
     [bridge, selector],
   )
 
-  const selectedState = useSyncExternalStore(
+  const selectedState = React.useSyncExternalStore(
     bridge.subscribe,
     getSnapshot,
     bridge.getServerSnapshot,
   )
 
-  useDebugValue(selectedState)
+  React.useDebugValue(selectedState)
 
   return selectedState
 }

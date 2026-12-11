@@ -11,9 +11,6 @@ importers:
       '@types/use-sync-external-store':
         specifier: ^0.0.6
         version: 0.0.6
-      alien-signals:
-        specifier: ^3.2.1
-        version: 3.2.1
       use-sync-external-store:
         specifier: ^1.4.0
         version: 1.6.0(react@19.2.8)
@@ -45,6 +42,9 @@ importers:
       '@types/react-dom':
         specifier: ^19.2.7
         version: 19.2.7(@types/react@19.2.18)
+      alien-signals:
+        specifier: ^3.2.1
+        version: 3.2.1
       cross-env:
         specifier: ^7.0.3
         version: 7.0.3

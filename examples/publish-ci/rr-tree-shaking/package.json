@@ -5,7 +5,7 @@
   "type": "module",
   "packageManager": "pnpm@11.23.0",
   "scripts": {
-    "build": "vite build && node scripts/check-tree-shaking.mjs",
+    "build": "vite build && node scripts/build-webpack.mjs && node scripts/check-tree-shaking.mjs",
     "measure": "node scripts/measure-size.mjs"
   },
   "dependencies": {
@@ -19,6 +19,7 @@
     "@types/react-dom": "19.2.7",
     "@vitejs/plugin-react": "^5.2.0",
     "typescript": "5.9.3",
-    "vite": "^8.2.2"
+    "vite": "^8.2.2",
+    "webpack": "^5.113.0"
   }
 }

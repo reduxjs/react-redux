@@ -2,9 +2,10 @@
  * Vendored effect layer for alien-signals.
  *
  * Adapted from `alien-signals/esm/index.mjs` (v3.2.1). The graph
- * propagation itself is NOT vendored — it stays in the upstream
- * `alien-signals/system` export, which is a first-class public entry
- * point in the package's `exports` map with its own type declarations.
+ * propagation itself is NOT vendored here — it is imported from the
+ * upstream `alien-signals/system` export, which the build bundles into
+ * dist (see `deps.alwaysBundle` in tsdown.config.mts). License notice
+ * in LICENSE.md.
  *
  * Why vendor at all: `createReactiveSystem` takes an `unwatched(node)`
  * handler that fires the moment a node loses its last subscriber. That

@@ -1,7 +1,13 @@
 // Operation counters for benchmark analysis, not public API. A page opts in
-// by setting `globalThis.__REACT_REDUX_SIGNALS_COUNTERS__ = {}` before this
-// module loads; the counters are then incremented on that object. When it
-// is unset, `counters` is null and every site is a single null check.
+// by setting `globalThis.__REACT_REDUX_SIGNALS_COUNTERS__ = {}` before the
+// first path signal registry is created (in practice, before the first
+// <SignalProvider> renders); the counters are then incremented on that
+// object. When it is unset, `counters` stays null and every site is a single
+// null check.
+//
+// The global is read on first use rather than at module load. A module-level
+// read would be a side effect that keeps this file in every bundle that
+// imports the main entry point, including apps that never use signals.
 export interface SignalCounters {
   dispatches: number
   hooksMounted: number
@@ -44,4 +50,12 @@ const readCounters = (): SignalCounters | null => {
   return Object.assign(target, fields)
 }
 
-export const counters: SignalCounters | null = readCounters()
+let countersRead = false
+
+export let counters: SignalCounters | null = null
+
+export function initCounters(): void {
+  if (countersRead) return
+  countersRead = true
+  counters = readCounters()
+}

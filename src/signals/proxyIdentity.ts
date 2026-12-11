@@ -27,7 +27,7 @@ const recordingHolders = new WeakMap<object, { current: unknown }>()
  * insert each time. Internal to the signals code, so no other object
  * answers it.
  */
-export const PROBE_TARGET: unique symbol = Symbol('probeTarget')
+export const PROBE_TARGET: unique symbol = /* @__PURE__ */ Symbol('probeTarget')
 
 /**
  * Get the raw state object behind a probe proxy, or undefined if the

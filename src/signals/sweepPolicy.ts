@@ -156,11 +156,13 @@ export function fixedDelaySweepPolicy({
 }
 
 /** Sweep on the first dispatch after the release. */
-export const sweepImmediately: SweepPolicyFactory = fixedDelaySweepPolicy({
-  dispatches: 1,
-})
+export const sweepImmediately: SweepPolicyFactory =
+  /* @__PURE__ */ fixedDelaySweepPolicy({
+    dispatches: 1,
+  })
 
-export const defaultSweepPolicy: SweepPolicyFactory = delayedSweepPolicy({
-  dispatches: 16,
-  ms: 100,
-})
+export const defaultSweepPolicy: SweepPolicyFactory =
+  /* @__PURE__ */ delayedSweepPolicy({
+    dispatches: 16,
+    ms: 100,
+  })

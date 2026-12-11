@@ -1,5 +1,5 @@
 import { encodePathSegment, findKeyField } from './arrayKeys'
-import { counters } from './counters'
+import { counters, initCounters } from './counters'
 import { createSegmentIndex } from './segmentIndex'
 import type { SegmentIndex } from './segmentIndex'
 import { isObjectOrArray } from './objects'
@@ -232,7 +232,7 @@ function bumpVersion(sig: ReactiveSignal<unknown>): void {
 // `!==` its current value so the signal always fires. Setting the same
 // primitive back would no-op under the signal's `!==` equality, leaving
 // dependent computeds permanently stale after an entity removal.
-const PRUNED = Symbol('pruned')
+const PRUNED = /* @__PURE__ */ Symbol('pruned')
 
 // Increment prefix counters for all ancestor paths of a given pathKey.
 // e.g., "a.b.c" increments counters for "a.b.c", "a.b", "a"
@@ -284,6 +284,7 @@ export function createPathSignalRegistry(
     now = Date.now,
   }: PathSignalRegistryOptions = {},
 ): PathSignalRegistry {
+  initCounters()
   const policy = sweepPolicy()
   // Captured in `startReconcile` so the hot registration paths never
   // read the clock.

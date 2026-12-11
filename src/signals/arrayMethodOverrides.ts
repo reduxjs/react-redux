@@ -88,12 +88,23 @@ export type OverriddenMethod =
   | CallbackMethod
   | (typeof OTHER_METHOD_LIST)[number]
 
-const CALLBACK_METHODS = new Set<string>(CALLBACK_METHOD_LIST)
-const OVERRIDDEN_METHODS = new Set<string>([
-  ...CALLBACK_METHOD_LIST,
-  ...OTHER_METHOD_LIST,
+const CALLBACK_METHODS = /* @__PURE__ */ new Set<string>(CALLBACK_METHOD_LIST)
+// A helper call instead of `new Set([...a, ...b])`: bundlers keep array spreads
+// at module level because they may run iterators, even under a PURE annotation.
+function unionSet(a: readonly string[], b: readonly string[]): Set<string> {
+  const set = new Set<string>(a)
+  for (const item of b) set.add(item)
+  return set
+}
+
+const OVERRIDDEN_METHODS = /* @__PURE__ */ unionSet(
+  CALLBACK_METHOD_LIST,
+  OTHER_METHOD_LIST,
+)
+const FIND_METHODS = /* @__PURE__ */ new Set<OverriddenMethod>([
+  'find',
+  'findLast',
 ])
-const FIND_METHODS = new Set<OverriddenMethod>(['find', 'findLast'])
 
 function isCallbackMethod(method: string): method is CallbackMethod {
   return CALLBACK_METHODS.has(method)
