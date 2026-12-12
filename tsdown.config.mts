@@ -42,8 +42,8 @@ type Variant = {
   name: string
   suffix: string
   options: Partial<UserConfig>
-  // Output file extension of this variant's ESM bundles. Set only for ESM
-  // variants that ship JavaScript.
+  // Output file extension of this variant's ESM bundles. Set only for the ESM
+  // variants whose main bundle re-exports the signals bundle.
   esmExtension?: string
 }
 
@@ -160,11 +160,13 @@ const variants: Variant[] = [
   },
 
   // Support Webpack 4 by pointing `"module"` to a file with a `.js` extension
-  // and optional chaining compiled away
+  // and optional chaining compiled away. React Native also resolves this file.
+  // It stays a single file with the signals code inlined: Metro does not
+  // tree-shake, so a re-export of the signals bundle would add that whole
+  // bundle to every React Native app.
   {
     name: 'Legacy ESM, Webpack 4',
     suffix: '.legacy-esm',
-    esmExtension: '.js',
     options: {
       target: ['es2017'],
       format: ['esm'],

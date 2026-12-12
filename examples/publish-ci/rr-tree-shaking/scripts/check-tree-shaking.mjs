@@ -1,17 +1,22 @@
 // Fails if an app that only uses the stock React-Redux API ships any of the
 // signals implementation.
 //
-// The main entry point re-exports the signals API. Its ESM files do that with
-// `export { ... } from './react-redux-signals...'`, so a bundler that honors
-// `sideEffects: false` drops the whole signals file when nothing uses it.
-// Parcel and Turbopack rely on that: they lose `/* @__PURE__ */` annotations
-// and keep stray module-level calls. The first check makes sure the published
-// main ESM files still have that shape and carry no signals code themselves.
+// The main entry point re-exports the signals API. Its modern and browser ESM
+// files do that with `export { ... } from './react-redux-signals...'`, so a
+// bundler that honors `sideEffects: false` drops the whole signals file when
+// nothing uses it. Parcel and Turbopack rely on that: they lose
+// `/* @__PURE__ */` annotations and keep stray module-level calls. The first
+// check makes sure those files still have that shape and carry no signals code
+// themselves. `react-redux.legacy-esm.js` is the exception: React Native
+// resolves it and Metro does not tree-shake, so it stays one file with the
+// signals code inline, and the check makes sure it does not import the signals
+// bundle.
 //
-// Vite and Webpack then build a stock-only app and scan the output. That
-// catches stock code that imports a signals module directly, which the
-// package check cannot see because the signals code then gets bundled into the
-// main file under a stock name.
+// Vite and Webpack then build a stock-only app and scan the output. Vite
+// resolves the modern ESM file, which catches stock code that imports a signals
+// module directly. Webpack ignores package `exports` and resolves the legacy
+// ESM file, which checks that each unused signals statement in it can still be
+// dropped.
 
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -67,10 +72,20 @@ let failed = false
 
 const mainEsmFiles = [
   { file: 'react-redux.mjs', identifiers: true },
-  { file: 'react-redux.legacy-esm.js', identifiers: true },
   { file: 'react-redux.browser.mjs', identifiers: false },
 ]
 const signalsReExport = /export\s*\{[^}]*\}\s*from\s*(['"])\.\/react-redux-signals[^'"]*\1;?/
+
+const legacyFile = 'react-redux.legacy-esm.js'
+const legacyCode = await readFile(path.join(packageRoot, 'dist', legacyFile), 'utf8')
+if (/(['"])\.\/react-redux-signals[^'"]*\1/.test(legacyCode)) {
+  console.error(
+    `[package] dist/${legacyFile} imports the signals bundle. It must stay a single file for Metro.`,
+  )
+  failed = true
+} else {
+  console.log(`[package] dist/${legacyFile} is a single file.`)
+}
 
 for (const { file, identifiers: checkIdentifiers } of mainEsmFiles) {
   const code = await readFile(path.join(packageRoot, 'dist', file), 'utf8')
