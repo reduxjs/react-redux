@@ -312,6 +312,23 @@ describe('stabilityCheck', () => {
     // one for the promotion run, one for the render-phase swap run
     expect(stabilityWarnings()).toHaveLength(3)
   })
+
+  it('logs the raw store state, not the tracking proxy', () => {
+    const { store } = makeStore()
+    function Comp() {
+      useSignalSelector((s: RootState) => s.todos.list.map((t) => t.id), {
+        devModeChecks: { stabilityCheck: 'once' },
+      })
+      return null
+    }
+    rtl.render(
+      <SignalProvider store={store}>
+        <Comp />
+      </SignalProvider>,
+    )
+    const [warning] = stabilityWarnings()
+    expect(warning[1].state).toBe(store.getState())
+  })
 })
 
 describe('withTypes', () => {
