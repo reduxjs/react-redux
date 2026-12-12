@@ -29,11 +29,10 @@
  * raw state, to catch harness mistakes. A signal component that committed
  * when its stock twin did not is counted as an extra render (not a failure).
  *
- * Only `Date` is faked, and it moves forward a fixed step before every
- * dispatch, so the registry's default sweep policy (replaced here by a
- * short counting one) sees both its dispatch delay and its time floor pass
- * during a program. After the tree unmounts, each registry gets idle
- * dispatches until its policy has swept and forgotten everything. A
+ * The registry's sweeper is replaced by a counting one with a two-dispatch
+ * delay, so held paths are swept during a program. After the tree
+ * unmounts, each registry gets idle dispatches until its sweeper has
+ * swept everything. A
  * registry still holding entries then is a stuck sweep if sweeping every
  * held path empties it, and a leak otherwise. Both are counted and only
  * fail with SIGNALS_FUZZ_LEAKS=fail.
@@ -49,24 +48,17 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react'
 import type { ReactNode } from 'react'
 import { legacy_createStore as createStore } from 'redux'
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import Provider from '../../../src/components/Provider'
 import { useSelector } from '../../../src/hooks/useSelector'
 import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
 import { useSignalContext } from '../../../src/signals/context'
 import type { PathSignalRegistry } from '../../../src/signals/pathSignalRegistry'
-import type * as SweepPolicyModule from '../../../src/signals/sweepPolicy'
+import type * as SweeperModule from '../../../src/signals/sweeper'
 import shallowEqual from '../../../src/utils/shallowEqual'
 import {
   actionArb,
@@ -85,33 +77,28 @@ import {
 import type { Action, SelectorSpec, State } from './model'
 import { settleBound, settleRegistry } from './settle'
 
-const MS_PER_DISPATCH = 40
-
 const sweep = vi.hoisted(() => ({
-  // Holds a released path for two dispatches and 100 ms, so with 40 ms per
-  // dispatch the floor decides and the sweep comes on the third dispatch.
-  options: { dispatches: 2, ms: 100 },
+  delay: 2,
   holds: 0,
   sweeps: 0,
   settleSweeps: 0,
   settling: false,
 }))
 
-vi.mock('../../../src/signals/sweepPolicy', async (importOriginal) => {
-  const actual = await importOriginal<typeof SweepPolicyModule>()
-  const create = actual.delayedSweepPolicy(sweep.options)
+vi.mock('../../../src/signals/sweeper', async (importOriginal) => {
+  const actual = await importOriginal<typeof SweeperModule>()
   return {
     ...actual,
-    defaultSweepPolicy: () => {
-      const policy = create()
+    createSweeper: () => {
+      const sweeper = actual.createSweeper(sweep.delay)
       return {
-        ...policy,
-        released(path: string, weight: number, now: number) {
+        ...sweeper,
+        released(path: string) {
           sweep.holds++
-          policy.released(path, weight, now)
+          sweeper.released(path)
         },
-        tick(now: number) {
-          const due = policy.tick(now)
+        tick() {
+          const due = sweeper.tick()
           if (sweep.settling) sweep.settleSweeps += due.length
           else sweep.sweeps += due.length
           return due
@@ -120,8 +107,6 @@ vi.mock('../../../src/signals/sweepPolicy', async (importOriginal) => {
     },
   }
 })
-
-const advanceClock = () => vi.setSystemTime(Date.now() + MS_PER_DISPATCH)
 
 type Eq = 'is' | 'shallow'
 const eqFns = { is: Object.is, shallow: shallowEqual }
@@ -252,11 +237,7 @@ const stepArb: fc.Arbitrary<Step> = fc.oneof(
       inTransition: fc.boolean(),
       toggleFirst: fc.boolean(),
     }),
-    // Opt-in: some long programs that suspend the boundary never finish.
-    // React re-renders the suspended boundaries inside act() without end
-    // (seen on seed 1, long programs, run 58), so the step only runs with
-    // SIGNALS_FUZZ_SUSPENSE=1 until that is understood.
-    weight: process.env.SIGNALS_FUZZ_SUSPENSE ? 1 : 0,
+    weight: 1,
   },
 )
 
@@ -269,8 +250,8 @@ const programArb = (maxLength: number, size: fc.SizeForArbitrary) =>
   })
 
 /**
- * Short programs cover many small cases. A path held by the sweep policy
- * needs three more dispatches before it is swept, which short programs
+ * Short programs cover many small cases. A path held by the sweeper
+ * needs two more dispatches before it is swept, which short programs
  * rarely reach, so long ones cover sweeps while components are mounted.
  */
 const programs = {
@@ -381,7 +362,6 @@ function useDispatchOnce({ store, payload }: DispatcherSpec) {
     if (done.current) return
     done.current = true
     totals.dispatches++
-    advanceClock()
     store.dispatch({ type: 'replace', payload })
   }
 }
@@ -398,7 +378,18 @@ function PassiveDispatcher({ d }: { d: DispatcherSpec }) {
   return null
 }
 
-function Gate({ suspended }: { suspended: Suspension | null }) {
+// Gate subscribes to the store so that every dispatch re-renders both trees'
+// Suspense boundaries in the same render. Otherwise one boundary can keep a
+// stale retry lane and React 19 cycles through retry lanes forever
+// (facebook/react#37556).
+function Gate({
+  suspended,
+  store,
+}: {
+  suspended: Suspension | null
+  store: Store
+}) {
+  useSyncExternalStore(store.subscribe, store.getState)
   if (suspended) throw suspended.promise
   return null
 }
@@ -433,7 +424,7 @@ function Tree({
       {dispatchers('first')}
       {hooks(false)}
       <Suspense fallback={null}>
-        <Gate suspended={config.suspended} />
+        <Gate suspended={config.suspended} store={config.store} />
         {hooks(true)}
       </Suspense>
       {dispatchers('last')}
@@ -589,7 +580,6 @@ function runProgram({
   const dispatchAll = (payloads: State[]) => {
     for (const payload of payloads) {
       totals.dispatches++
-      advanceClock()
       config.store.dispatch({ type: 'replace', payload })
     }
   }
@@ -748,12 +738,9 @@ function runProgram({
   }
 
   sweep.settling = true
-  const bound = settleBound(
-    { maxDispatches: sweep.options.dispatches, ms: sweep.options.ms },
-    MS_PER_DISPATCH,
-  )
+  const bound = settleBound(sweep.delay)
   for (const registry of rec.registries) {
-    const outcome = settleRegistry(registry, advanceClock, bound)
+    const outcome = settleRegistry(registry, bound)
     if (outcome.kind === 'empty') continue
     if (outcome.kind === 'stuck') totals.stuckRuns++
     else totals.leakyRuns++
@@ -771,17 +758,8 @@ function runProgram({
   }
 }
 
-beforeAll(() => {
-  // Installed before any render: the registry reads `Date.now` when created.
-  vi.useFakeTimers({ toFake: ['Date'] })
-})
-
 afterEach(() => {
   rtl.cleanup()
-})
-
-afterAll(() => {
-  vi.useRealTimers()
 })
 
 describe('useSignalSelector vs useSelector differential (property)', () => {

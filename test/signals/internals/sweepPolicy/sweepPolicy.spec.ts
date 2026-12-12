@@ -1,43 +1,30 @@
 import { writeFileSync } from 'node:fs'
-import {
-  delayedSweepPolicy,
-  fixedDelaySweepPolicy,
-  sweepImmediately,
-} from '../../../../src/signals/sweepPolicy'
-import type { SweepPolicyFactory } from '../../../../src/signals/sweepPolicy'
+import { createSweeper, SWEEP_DELAY } from '../../../../src/signals/sweeper'
+import type { Sweeper } from '../../../../src/signals/sweeper'
+import { createBackoffSweeper } from './backoffSweeper'
 import { scenarios } from './scenarios'
 import { simulate } from './simulate'
 import type { Metrics } from './simulate'
 
-const policies: Record<string, SweepPolicyFactory> = {
-  'sweep immediately': sweepImmediately,
-  'fixed delay 16': fixedDelaySweepPolicy({ dispatches: 16 }),
-  'fixed 16 + 100 ms': delayedSweepPolicy({ dispatches: 16, ms: 100 }),
-  'backoff 16 x2 to 256': delayedSweepPolicy({
-    dispatches: 16,
-    growth: 2,
-    maxDispatches: 256,
-  }),
-  'backoff 4 x4 to 256': delayedSweepPolicy({
-    dispatches: 4,
-    growth: 4,
-    maxDispatches: 256,
-  }),
-  'backoff 16 x2 to 256 + 100 ms': delayedSweepPolicy({
-    dispatches: 16,
-    ms: 100,
-    growth: 2,
-    maxDispatches: 256,
-  }),
+const SHIPPED = `fixed delay ${SWEEP_DELAY} (shipped)`
+
+const policies: Record<string, () => Sweeper> = {
+  'sweep immediately': () => createSweeper(1),
+  [SHIPPED]: () => createSweeper(),
+  'backoff 16 x2 to 256': () =>
+    createBackoffSweeper({ dispatches: 16, growth: 2, maxDispatches: 256 }),
+  'backoff 4 x4 to 256': () =>
+    createBackoffSweeper({ dispatches: 4, growth: 4, maxDispatches: 256 }),
 }
 
 /**
  * Policy -> scenario -> the limit of that policy that makes it break the
  * scenario's limits. These follow from how each policy is defined, not
- * from mistakes in the code: the policies other than the default
- * ('fixed 16 + 100 ms') are here to compare against, and each one gives up
- * something. A delayed policy forgets a swept path after one more delay,
- * so it only learns from a read that comes back within that window.
+ * from mistakes in the code. The shipped sweeper keeps a fixed delay
+ * because the gains of the others only show in these simulations and
+ * cost bundle size; the others are here to compare against, and each one
+ * gives up something. A backoff policy forgets a swept path after one more
+ * delay, so it only learns from a read that comes back within that window.
  */
 const knownShortfalls: Record<string, Record<string, string>> = {
   'sweep immediately': {
@@ -47,14 +34,9 @@ const knownShortfalls: Record<string, Record<string, string>> = {
     'flag-dependent selector': 'sweeps before any read comes back',
     mixed: 'every move that waits a dispatch re-registers the collection',
   },
-  'fixed delay 16': {
+  [SHIPPED]: {
     'high-rate feed':
-      'counts dispatches, so a 10-60 ms gap at 1 ms per dispatch is too long',
-    'flag-dependent selector':
-      'never grows its delay, so paths that come back after 17-40 dispatches are re-registered every time',
-  },
-  'fixed 16 + 100 ms': {
-    // At 16 ms per dispatch the time floor passes before 16 dispatches do.
+      'never grows its delay, so collections that come back after 17-60 dispatches are re-registered every time',
     'flag-dependent selector':
       'never grows its delay, so paths that come back after 17-40 dispatches are re-registered every time',
   },
@@ -93,7 +75,7 @@ function formatTables(
 describe('sweep policies against usage scenarios', () => {
   const results: Record<string, Record<string, Metrics>> = {}
 
-  for (const [policyName, factory] of Object.entries(policies)) {
+  for (const [policyName, create] of Object.entries(policies)) {
     describe(policyName, () => {
       for (const scenario of scenarios) {
         const shortfall = knownShortfalls[policyName]?.[scenario.name]
@@ -103,7 +85,7 @@ describe('sweep policies against usage scenarios', () => {
             ? scenario.name
             : `${scenario.name} (known limit: ${shortfall})`
         run(title, () => {
-          const metrics = simulate(factory, scenario.trace)
+          const metrics = simulate(create, scenario.trace)
           ;(results[scenario.name] ??= {})[policyName] = metrics
           expect(scenario.check(metrics, scenario.trace)).toEqual([])
         })

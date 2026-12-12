@@ -1,4 +1,4 @@
-import type { SweepPolicyFactory } from '../../../../src/signals/sweepPolicy'
+import type { Sweeper } from '../../../../src/signals/sweeper'
 
 /**
  * One registry event during a dispatch. `release`: the path lost its last
@@ -12,8 +12,6 @@ export type TraceEvent =
 export interface Trace {
   /** Dispatches in the trace; events use 0 to `dispatches - 1`. */
   dispatches: number
-  /** Milliseconds between dispatches. */
-  msPerDispatch: number
   events: readonly TraceEvent[]
 }
 
@@ -25,7 +23,7 @@ export interface Metrics {
   /** Held weight summed over every dispatch: memory kept for nothing. */
   idleWeightDispatches: number
   peakHeldWeight: number
-  /** Largest `policy.size()`, including any history the policy keeps. */
+  /** Largest `sweeper.size()`, including any history the sweeper keeps. */
   peakSize: number
   /** Longest wait from release to sweep, in dispatches. */
   maxSweepDelay: number
@@ -33,7 +31,7 @@ export interface Metrics {
   heldAtEnd: number
 }
 
-/** Idle dispatches run after the trace so slow policies can finish. */
+/** Idle dispatches run after the trace so slow sweepers can finish. */
 export const IDLE_TAIL = 1000
 
 interface Held {
@@ -42,12 +40,12 @@ interface Held {
 }
 
 /**
- * Replays `trace` against a fresh policy the way the registry drives it:
- * each dispatch ticks the policy first, then applies that dispatch's
+ * Replays `trace` against a fresh sweeper the way the registry drives it:
+ * each dispatch ticks the sweeper first, then applies that dispatch's
  * events.
  */
-export function simulate(factory: SweepPolicyFactory, trace: Trace): Metrics {
-  const policy = factory()
+export function simulate(create: () => Sweeper, trace: Trace): Metrics {
+  const sweeper = create()
   const held = new Map<string, Held>()
   const swept = new Map<string, number>()
   const byDispatch: TraceEvent[][] = []
@@ -67,8 +65,7 @@ export function simulate(factory: SweepPolicyFactory, trace: Trace): Metrics {
 
   const total = trace.dispatches + IDLE_TAIL
   for (let dispatch = 0; dispatch < total; dispatch++) {
-    const now = dispatch * trace.msPerDispatch
-    for (const path of policy.tick(now)) {
+    for (const path of sweeper.tick()) {
       const entry = held.get(path)
       if (entry === undefined) continue
       held.delete(path)
@@ -83,7 +80,7 @@ export function simulate(factory: SweepPolicyFactory, trace: Trace): Metrics {
       if (event.kind === 'release') {
         held.set(event.path, { weight: event.weight, at: dispatch })
         swept.delete(event.path)
-        policy.released(event.path, event.weight, now)
+        sweeper.released(event.path)
       } else {
         const weight = swept.get(event.path)
         if (weight !== undefined) {
@@ -92,7 +89,7 @@ export function simulate(factory: SweepPolicyFactory, trace: Trace): Metrics {
           metrics.rereadWeight += weight
         }
         held.delete(event.path)
-        policy.read(event.path, now)
+        sweeper.read(event.path)
       }
     }
 
@@ -100,7 +97,7 @@ export function simulate(factory: SweepPolicyFactory, trace: Trace): Metrics {
     for (const entry of held.values()) heldWeight += entry.weight
     metrics.idleWeightDispatches += heldWeight
     metrics.peakHeldWeight = Math.max(metrics.peakHeldWeight, heldWeight)
-    metrics.peakSize = Math.max(metrics.peakSize, policy.size())
+    metrics.peakSize = Math.max(metrics.peakSize, sweeper.size())
   }
 
   metrics.heldAtEnd = held.size

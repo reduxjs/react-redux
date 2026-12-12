@@ -17,14 +17,12 @@ export type SettleOutcome =
 
 /**
  * After every subscriber is gone, plays up to `maxReconciles` idle
- * dispatches (each one advances the clock, then starts a reconcile) and
- * reports whether the registry and its sweep policy emptied on their own.
- * The policy's own conditions decide every sweep here; nothing is drained
- * until the idle dispatches are used up.
+ * dispatches and reports whether the registry and its sweeper emptied on
+ * their own. The sweeper's own delay decides every sweep here; nothing is
+ * drained until the idle dispatches are used up.
  */
 export function settleRegistry(
   registry: PathSignalRegistry,
-  advanceClock: () => void,
   maxReconciles: number,
 ): SettleOutcome {
   let reconciles = 0
@@ -37,22 +35,14 @@ export function settleRegistry(
         ? { kind: 'stuck', reconciles, held }
         : { kind: 'leak', reconciles, held, drained }
     }
-    advanceClock()
     registry.startReconcile()
     reconciles++
   }
 }
 
 /**
- * Idle dispatches a delayed sweep policy needs to sweep and then forget
- * everything it holds. One round is the longer of its largest dispatch
- * delay and the dispatches it takes to pass its time floor. Two rounds
- * cover holding a path and then forgetting its swept record, plus a margin
- * of two.
+ * Idle dispatches a sweeper with a fixed `delay` needs to sweep everything
+ * it holds. Two delays cover a parent that is only released once the
+ * paths below it are swept, plus a margin of two.
  */
-export function settleBound(
-  { maxDispatches, ms }: { maxDispatches: number; ms: number },
-  msPerDispatch: number,
-): number {
-  return Math.max(maxDispatches, Math.ceil(ms / msPerDispatch)) * 2 + 2
-}
+export const settleBound = (delay: number): number => delay * 2 + 2

@@ -3,8 +3,8 @@ import { counters, initCounters } from './counters'
 import { createSegmentIndex } from './segmentIndex'
 import type { SegmentIndex } from './segmentIndex'
 import { isObjectOrArray } from './objects'
-import { defaultSweepPolicy } from './sweepPolicy'
-import type { SweepPolicyFactory } from './sweepPolicy'
+import { createSweeper } from './sweeper'
+import type { Sweeper } from './sweeper'
 import type { LeafObjectTracker } from './trackingProxy'
 import type { PathKey, ReactiveSignal, SignalEngine } from './types'
 
@@ -97,12 +97,13 @@ export interface RegistryDebug {
   debugPaths(): string[]
 
   /** Entry counts for every internal structure, after sweeping every path
-   *  the sweep policy is holding. */
+   *  the sweeper is holding. */
   debugStats(): RegistryStats
 
-  /** Entry counts without sweeping held paths, plus how many records the
-   *  sweep policy keeps. Shows what the registry holds between dispatches,
-   *  so tests can check that held paths go under the policy's own rules. */
+  /** Entry counts without sweeping held paths, plus how many
+   *  paths the sweeper holds. Shows what the registry holds between
+   *  dispatches, so tests can check that held paths go under the sweeper's
+   *  own rules. */
   debugStatsWithoutSweep(): RegistryStats & { sweepRecords: number }
 }
 
@@ -149,7 +150,7 @@ export interface PathSignalRegistry extends RegistryDebug {
   release(pathKey: PathKey, node: ReactiveSignal<unknown>): void
 
   /** Called once per dispatch before the diff. Removes leftover
-   *  bookkeeping under released paths that the sweep policy says are
+   *  bookkeeping under released paths that the sweeper says are
    *  due. */
   startReconcile(): void
 
@@ -272,23 +273,14 @@ function decrementPrefixes(
 
 export interface PathSignalRegistryOptions {
   /** Decides when prefix-only paths under a released path are removed. */
-  sweepPolicy?: SweepPolicyFactory
-  /** Clock passed to the sweep policy, in milliseconds. Read once per dispatch. */
-  now?: () => number
+  sweeper?: Sweeper
 }
 
 export function createPathSignalRegistry(
   engine: SignalEngine,
-  {
-    sweepPolicy = defaultSweepPolicy,
-    now = Date.now,
-  }: PathSignalRegistryOptions = {},
+  { sweeper = createSweeper() }: PathSignalRegistryOptions = {},
 ): PathSignalRegistry {
   initCounters()
-  const policy = sweepPolicy()
-  // Captured in `startReconcile` so the hot registration paths never
-  // read the clock.
-  let time = now()
   const signals = new Map<PathKey, ReactiveSignal<unknown>>()
   // Prefix counter map: for each path prefix, how many tracked signals
   // exist at or below that prefix. Enables O(1) hasPrefix lookups.
@@ -380,7 +372,7 @@ export function createPathSignalRegistry(
         decrementPrefixes(prefixCounts, parent)
       arrays.delete(parent)
       detachFromParent(parent)
-      policy.forget(parent)
+      sweeper.forget(parent)
       pathKey = parent
       idx = parent.lastIndexOf('.')
     }
@@ -427,7 +419,7 @@ export function createPathSignalRegistry(
     prefixCounts.delete(path)
     detachFromParent(path)
     arrays.delete(path)
-    policy.forget(path)
+    sweeper.forget(path)
     return removed
   }
 
@@ -444,7 +436,7 @@ export function createPathSignalRegistry(
    * gone. Never touches a signal, so it is safe to run mid-`unlink`.
    *
    * A released path left with children and no signal is handed to the
-   * sweep policy. Paths in `sweep` lose every signal-less descendant
+   * sweeper. Paths in `sweep` lose every signal-less descendant
    * first.
    */
   function flushReleases(sweep?: ReadonlySet<string>): void {
@@ -498,7 +490,7 @@ export function createPathSignalRegistry(
         }
 
         if (released.has(path) && !signals.has(path) && childIndex.has(path)) {
-          policy.released(path, prefixCounts.get(path) ?? 0, time)
+          sweeper.released(path)
         }
 
         if (!childIndex.has(path)) {
@@ -508,7 +500,7 @@ export function createPathSignalRegistry(
               prefixCounts.delete(path)
               detachFromParent(path)
               arrays.delete(path)
-              policy.forget(path)
+              sweeper.forget(path)
               count += 1
             }
           } else if (!signals.has(path)) {
@@ -519,7 +511,7 @@ export function createPathSignalRegistry(
             // or below it any more, so its array record goes too.
             detachFromParent(path)
             arrays.delete(path)
-            policy.forget(path)
+            sweeper.forget(path)
           }
         }
 
@@ -544,9 +536,8 @@ export function createPathSignalRegistry(
 
   const registry: Omit<PathSignalRegistry, keyof RegistryDebug> = {
     startReconcile(): void {
-      time = now()
       if (pendingReleases.size !== 0) flushReleases()
-      sweep(policy.tick(time))
+      sweep(sweeper.tick())
     },
 
     getOrCreate(
@@ -568,7 +559,7 @@ export function createPathSignalRegistry(
           prefixOnlyPaths.delete(pathKey)
         } else {
           incrementPrefixes(prefixCounts, pathKey)
-          policy.read(pathKey, time)
+          sweeper.read(pathKey)
         }
       }
       return sig
@@ -584,13 +575,11 @@ export function createPathSignalRegistry(
       prefixOnlyPaths.add(pathKey)
       addToChildIndex(pathKey)
       incrementPrefixes(prefixCounts, pathKey)
-      policy.read(pathKey, time)
+      sweeper.read(pathKey)
       // A prefix-only path is never released, so whatever a previous
       // reader left under it would otherwise stay forever. Hold it again
-      // so the policy still sweeps the leftovers.
-      if (hadChildren) {
-        policy.released(pathKey, prefixCounts.get(pathKey) ?? 0, time)
-      }
+      // so the sweeper still removes the leftovers.
+      if (hadChildren) sweeper.released(pathKey)
     },
 
     update(pathKey: PathKey, newValue: unknown): void {
@@ -612,7 +601,7 @@ export function createPathSignalRegistry(
       while (stack.length > 0) {
         const key = stack.pop()!
         arrays.delete(key)
-        policy.forget(key)
+        sweeper.forget(key)
         // Push children onto stack before deleting
         const children = childIndex.get(key)
         if (children) {
@@ -773,12 +762,12 @@ export function createPathSignalRegistry(
       debugPaths: () => Array.from(signals.keys()).sort(),
       debugStats() {
         if (pendingReleases.size !== 0) flushReleases()
-        sweep(policy.drain())
+        sweep(sweeper.drain())
         return countEntries()
       },
       debugStatsWithoutSweep: () => ({
         ...countEntries(),
-        sweepRecords: policy.size(),
+        sweepRecords: sweeper.size(),
       }),
     }
     Object.assign(registry, debug)

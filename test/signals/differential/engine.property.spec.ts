@@ -12,11 +12,11 @@
  * extra re-run and reported, but does not fail.
  *
  * Two program shapes run. Short programs cover many states and selectors
- * quickly. Long programs give the sweep policy enough dispatches to sweep
+ * quickly. Long programs give the sweeper enough dispatches to sweep
  * paths released while other hooks still track paths below them.
  *
  * After every hook is stopped, a few idle dispatches run and the registry
- * and its sweep policy must empty under the policy's own conditions. Entries
+ * and its sweeper must empty under the sweeper's own delay. Entries
  * that only go away when every held path is swept at once are a stuck sweep
  * (`stuckRuns`); entries that stay even then are a leak (`leakyRuns`). Both
  * only fail with SIGNALS_FUZZ_LEAKS=fail.
@@ -27,8 +27,7 @@ import { alienEngine } from '../../../src/signals/engine'
 import { createPathSignalRegistry } from '../../../src/signals/pathSignalRegistry'
 import type { PathSignalRegistry } from '../../../src/signals/pathSignalRegistry'
 import { reconcileState } from '../../../src/signals/diff'
-import { delayedSweepPolicy } from '../../../src/signals/sweepPolicy'
-import type { DelayedSweepOptions } from '../../../src/signals/sweepPolicy'
+import { createSweeper } from '../../../src/signals/sweeper'
 import { mountEngineHook, THREW } from './engineHook'
 import type { EngineHook } from './engineHook'
 import { settleBound, settleRegistry } from './settle'
@@ -77,36 +76,21 @@ export const stepArb: fc.Arbitrary<Step> = fc.oneof(
   },
 )
 
-const MS_PER_DISPATCH = 40
+// Programs are too short for the default sweep delay.
+const SWEEP_DELAY = 2
 
-// Programs are too short for the default sweep delay. With these policies,
-// the time floor holds a release back on the second dispatch after it, and
-// the sweep runs on the third. The backoff policy also lengthens the delay
-// of a path that is read again after its sweep.
-const sweepOptions = {
-  fixed: { dispatches: 2, ms: 100 },
-  backoff: { dispatches: 2, ms: 100, growth: 2, maxDispatches: 8 },
-} satisfies Record<string, DelayedSweepOptions>
-type PolicyName = keyof typeof sweepOptions
-
-const programArb = (
-  maxSteps: number,
-  size: fc.SizeForArbitrary,
-  policies: readonly PolicyName[],
-) =>
+const programArb = (maxSteps: number, size: fc.SizeForArbitrary) =>
   fc.record({
     initial: stateArb,
     // Every program starts with at least one hook.
     first: selectorSpecArb,
     steps: fc.array(stepArb, { maxLength: maxSteps, size }),
-    policy: fc.constantFrom(...policies),
   })
 
 interface Program {
   initial: State
   first: SelectorSpec
   steps: Step[]
-  policy: PolicyName
 }
 
 interface Hook extends EngineHook {
@@ -131,7 +115,7 @@ const makeTotals = () => ({
   extraReruns: 0,
   leakyRuns: 0,
   stuckRuns: 0,
-  /** Releases the policy held because paths below were still tracked. */
+  /** Releases the sweeper held because paths below were still tracked. */
   holds: 0,
   /** Sweeps during the program, while hooks were mounted. */
   sweeps: 0,
@@ -145,16 +129,16 @@ type Totals = ReturnType<typeof makeTotals>
 
 let current: { registry: PathSignalRegistry; totals: Totals; settling: boolean }
 
-const countingSweepPolicy = (options: DelayedSweepOptions) => () => {
-  const policy = delayedSweepPolicy(options)()
+const countingSweeper = () => {
+  const sweeper = createSweeper(SWEEP_DELAY)
   return {
-    ...policy,
-    released(path: string, weight: number, now: number) {
+    ...sweeper,
+    released(path: string) {
       current.totals.holds++
-      policy.released(path, weight, now)
+      sweeper.released(path)
     },
-    tick(now: number) {
-      const due = policy.tick(now)
+    tick() {
+      const due = sweeper.tick()
       const { registry, totals, settling } = current
       if (settling) {
         totals.settleSweeps += due.length
@@ -169,20 +153,15 @@ const countingSweepPolicy = (options: DelayedSweepOptions) => () => {
   }
 }
 
-function runProgram(
-  totals: Totals,
-  { initial, first, steps, policy }: Program,
-) {
+function runProgram(totals: Totals, { initial, first, steps }: Program) {
   totals.runs++
   let state = initial
-  let time = 0
   const registry = createPathSignalRegistry(alienEngine, {
-    sweepPolicy: countingSweepPolicy(sweepOptions[policy]),
-    now: () => time,
+    sweeper: countingSweeper(),
   })
   current = { registry, totals, settling: false }
   const hooks: Hook[] = []
-  const log: string[] = [`  sweep policy: ${policy}`]
+  const log: string[] = []
 
   const check = (when: string) => {
     const nodes = collectStateNodes(state)
@@ -241,7 +220,6 @@ function runProgram(
           `  dispatch ${JSON.stringify(step.action)} -> ${JSON.stringify(state)}`,
         )
         totals.dispatches++
-        time += MS_PER_DISPATCH
         reconcileState(prev, state, registry, alienEngine)
         check(`after dispatch ${JSON.stringify(step.action)}`)
         const nodes = collectStateNodes(state)
@@ -262,13 +240,7 @@ function runProgram(
   }
 
   current.settling = true
-  const outcome = settleRegistry(
-    registry,
-    () => {
-      time += MS_PER_DISPATCH
-    },
-    settleBound({ maxDispatches: 2, ...sweepOptions[policy] }, MS_PER_DISPATCH),
-  )
+  const outcome = settleRegistry(registry, settleBound(SWEEP_DELAY))
   if (outcome.kind === 'empty') return
   if (outcome.kind === 'stuck') totals.stuckRuns++
   else totals.leakyRuns++
@@ -285,11 +257,11 @@ function runProgram(
 
 const programs = {
   short: {
-    arb: programArb(12, 'small', ['fixed']),
+    arb: programArb(12, 'small'),
     defaultRuns: 200,
   },
   long: {
-    arb: programArb(40, 'max', ['fixed', 'backoff']),
+    arb: programArb(40, 'max'),
     defaultRuns: 50,
   },
 }

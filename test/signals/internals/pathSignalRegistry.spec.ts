@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { alienEngine } from '../../../src/signals/engine'
 import { createPathSignalRegistry } from '../../../src/signals/pathSignalRegistry'
-import { delayedSweepPolicy } from '../../../src/signals/sweepPolicy'
+import { createSweeper } from '../../../src/signals/sweeper'
 import { createTrackingProxy } from '../../../src/signals/trackingProxy'
 import type { ReactiveSignal } from '../../../src/signals/types'
 import { reconcileState } from '../../../src/signals/diff'
@@ -420,18 +420,14 @@ describe('PathSignalRegistry', () => {
     })
 
     function releasedItems() {
-      let time = 0
-      const registry = createPathSignalRegistry(alienEngine, {
-        now: () => time,
-      })
+      const registry = createPathSignalRegistry(alienEngine)
       const sig = registry.getOrCreate('items', {})
       registry.ensurePrefix('items.1')
       registry.ensurePrefix('items.2')
       watch(sig).stop()
       expect(registry.hasPrefix('items.2')).toBe(true)
-      const reconcile = (ms: number) => {
-        time += ms
-        registry.startReconcile()
+      const reconcile = (times: number) => {
+        for (let i = 0; i < times; i++) registry.startReconcile()
       }
       return { registry, reconcile }
     }
@@ -439,21 +435,20 @@ describe('PathSignalRegistry', () => {
     it('prefix-only paths under a released path stay for 16 reconciles, then go', () => {
       const { registry, reconcile } = releasedItems()
 
-      for (let i = 0; i < 15; i++) reconcile(1000)
+      reconcile(15)
       expect(registry.hasPrefix('items.1')).toBe(true)
 
-      reconcile(1000)
+      reconcile(1)
       expect(registry.hasPrefix('items')).toBe(false)
       expect(registry.debugStats()).toEqual(EMPTY_STATS)
     })
 
-    it('prefix-only paths under a released path stay for at least 100 ms', () => {
+    it('a path read and released again waits 16 reconciles from the second release', () => {
       const { registry, reconcile } = releasedItems()
 
-      for (let i = 0; i < 50; i++) reconcile(1)
-      expect(registry.hasPrefix('items.1')).toBe(true)
-
-      reconcile(49)
+      reconcile(10)
+      watch(registry.getOrCreate('items', {})).stop()
+      reconcile(15)
       expect(registry.hasPrefix('items.1')).toBe(true)
 
       reconcile(1)
@@ -505,68 +500,32 @@ describe('PathSignalRegistry', () => {
       expect(registry.getOrCreate('x', 0)).toBe(live)
     })
 
-    // With backoff, a path read again after its sweep keeps a record of
-    // its longer delay while it stays registered.
-    function sweptThenReadAgain() {
-      const registry = createPathSignalRegistry(alienEngine, {
-        sweepPolicy: delayedSweepPolicy({
-          dispatches: 1,
-          growth: 2,
-          maxDispatches: 4,
-        }),
-      })
-      const first = registry.getOrCreate('items', {})
-      registry.ensurePrefix('items.1')
-      watch(first).stop()
+    it('drops the hold on a pruned path', () => {
+      const { registry } = releasedItems()
       registry.startReconcile()
-      expect(registry.hasPrefix('items')).toBe(false)
-      const sig = registry.getOrCreate('items', {})
       expect(registry.debugStatsWithoutSweep().sweepRecords).toBe(1)
-      return { registry, sig }
-    }
-
-    it('drops the backoff record of a path released with nothing below it', () => {
-      const { registry, sig } = sweptThenReadAgain()
-      watch(sig).stop()
-      for (let i = 0; i < 10; i++) registry.startReconcile()
-      expect(registry.debugStatsWithoutSweep()).toEqual({
-        ...EMPTY_STATS,
-        sweepRecords: 0,
-      })
-    })
-
-    it('drops the backoff record of a pruned path', () => {
-      const { registry } = sweptThenReadAgain()
       registry.prune('items')
-      for (let i = 0; i < 10; i++) registry.startReconcile()
       expect(registry.debugStatsWithoutSweep()).toEqual({
         ...EMPTY_STATS,
         sweepRecords: 0,
       })
     })
 
-    it.each([
-      ['fixed', delayedSweepPolicy({ dispatches: 2 })],
-      [
-        'backoff',
-        delayedSweepPolicy({ dispatches: 2, growth: 2, maxDispatches: 8 }),
-      ],
-    ])(
-      'sweeps what was left under a held path that another reader traverses again (%s delay)',
-      (_name, sweepPolicy) => {
-        const registry = createPathSignalRegistry(alienEngine, { sweepPolicy })
-        const first = registry.getOrCreate('b', {})
-        registry.ensurePrefix('b.leftover')
-        watch(first).stop()
-        registry.ensurePrefix('b')
-        watch(registry.getOrCreate('b.a', false)).stop()
-        for (let i = 0; i < 20; i++) registry.startReconcile()
-        expect(registry.debugStatsWithoutSweep()).toEqual({
-          ...EMPTY_STATS,
-          sweepRecords: 0,
-        })
-      },
-    )
+    it('sweeps what was left under a held path that another reader traverses again', () => {
+      const registry = createPathSignalRegistry(alienEngine, {
+        sweeper: createSweeper(2),
+      })
+      const first = registry.getOrCreate('b', {})
+      registry.ensurePrefix('b.leftover')
+      watch(first).stop()
+      registry.ensurePrefix('b')
+      watch(registry.getOrCreate('b.a', false)).stop()
+      for (let i = 0; i < 20; i++) registry.startReconcile()
+      expect(registry.debugStatsWithoutSweep()).toEqual({
+        ...EMPTY_STATS,
+        sweepRecords: 0,
+      })
+    })
   })
 
   describe('array metadata', () => {

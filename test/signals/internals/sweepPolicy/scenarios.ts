@@ -61,7 +61,7 @@ function dependencyMoves(): Scenario {
   const events = releaseAndReread(random, paths, 300, () =>
     pickWeighted(random, MOVE_GAPS),
   )
-  const trace = { dispatches: 300, msPerDispatch: 16, events }
+  const trace = { dispatches: 300, events }
   return {
     name: 'dependency moves between components',
     description:
@@ -91,7 +91,7 @@ function unmountForGood(): Scenario {
       weight: 20 + Math.floor(random() * 480),
     })
   }
-  const trace = { dispatches: 300, msPerDispatch: 16, events }
+  const trace = { dispatches: 300, events }
   return {
     name: 'unmount for good',
     description: 'Fifty paths are released at once and never read again.',
@@ -112,7 +112,7 @@ function steadyState(): Scenario {
   for (let dispatch = 0; dispatch < 300; dispatch++) {
     events.push({ dispatch, kind: 'read', path: `feed.${dispatch}` })
   }
-  const trace = { dispatches: 300, msPerDispatch: 16, events }
+  const trace = { dispatches: 300, events }
   return {
     name: 'steady state',
     description: 'New paths are registered every dispatch; none is released.',
@@ -168,7 +168,7 @@ function viewToggle(): Scenario {
     2000,
     () => 50 + Math.floor(random() * 150),
   )
-  const trace = { dispatches: 2000, msPerDispatch: 100, events }
+  const trace = { dispatches: 2000, events }
   return {
     name: 'view toggle',
     description:
@@ -199,7 +199,7 @@ function highRateFeed(): Scenario {
     3000,
     () => 10 + Math.floor(random() * 50),
   )
-  const trace = { dispatches: 3000, msPerDispatch: 1, events }
+  const trace = { dispatches: 3000, events }
   return {
     name: 'high-rate feed',
     description:
@@ -228,7 +228,7 @@ function deletedEntities(): Scenario {
       })
     }
   }
-  const trace = { dispatches: 300, msPerDispatch: 16, events }
+  const trace = { dispatches: 300, events }
   return {
     name: 'deleted entities',
     description:
@@ -261,7 +261,7 @@ function manyTransientPaths(): Scenario {
       })
     }
   }
-  const trace = { dispatches: 2000, msPerDispatch: 16, events }
+  const trace = { dispatches: 2000, events }
   return {
     name: 'many transient paths',
     description: 'Five never-repeated paths are released every dispatch.',
@@ -296,7 +296,7 @@ function flagDependent(): Scenario {
     events.push({ dispatch, kind: 'read', path: sides[live][0] })
     dispatch += 2 + Math.floor(random() * 39)
   }
-  const trace = { dispatches: 2000, msPerDispatch: 16, events }
+  const trace = { dispatches: 2000, events }
   return {
     name: 'flag-dependent selector',
     description: 'Two subtrees swap places every 2-40 dispatches.',
@@ -316,7 +316,6 @@ function mixed(): Scenario {
   const events = parts.flatMap((part) => part.trace.events)
   const trace = {
     dispatches: Math.max(...parts.map((part) => part.trace.dispatches)),
-    msPerDispatch: 16,
     events,
   }
   return {
