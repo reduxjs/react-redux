@@ -48,21 +48,15 @@ After you’ve supplied the custom context to `<Provider />`, you will need to s
 
 ```js
 // You can pass the context as an option to connect
-export default connect(
-  mapState,
-  mapDispatch,
-  null,
-  { context: MyContext }
-)(MyComponent)
+export default connect(mapState, mapDispatch, null, { context: MyContext })(
+  MyComponent,
+)
 
 // or, call connect as normal to start
-const ConnectedComponent = connect(
-  mapState,
-  mapDispatch
-)(MyComponent)
+const ConnectedComponent = connect(mapState, mapDispatch)(MyComponent)
 
 // Later, pass the custom context as a prop to the connected component
-<ConnectedComponent context={MyContext} />
+;<ConnectedComponent context={MyContext} />
 ```
 
 The following runtime error occurs when React Redux does not find a store in the context it is looking. For example:
@@ -86,22 +80,22 @@ This also provides a natural isolation of the stores as they live in separate co
 
 ```js
 // a naive example
-const ContextA = React.createContext(null);
-const ContextB = React.createContext(null);
+const ContextA = React.createContext(null)
+const ContextB = React.createContext(null)
 
 // assuming reducerA and reducerB are proper reducer functions
-const storeA = createStore(reducerA);
-const storeB = createStore(reducerB);
+const storeA = createStore(reducerA)
+const storeB = createStore(reducerB)
 
 // supply the context instances to Provider
 function App() {
   return (
-    <Provider store={storeA} context={ContextA} />
+    <Provider store={storeA} context={ContextA}>
       <Provider store={storeB} context={ContextB}>
         <RootModule />
       </Provider>
     </Provider>
-  );
+  )
 }
 
 // fetch the corresponding store with connected components
@@ -109,14 +103,15 @@ function App() {
 connect(mapStateA, null, null, { context: ContextA })(MyComponentA)
 
 // You may also pass the alternate context instance directly to the connected component instead
-<ConnectedMyComponentA context={ContextA} />
+const ConnectedMyComponentA = connect(mapStateA)(MyComponentA)
+;<ConnectedMyComponentA context={ContextA} />
 
 // it is possible to chain connect()
 // in this case MyComponent will receive merged props from both stores
 compose(
   connect(mapStateA, null, null, { context: ContextA }),
-  connect(mapStateB, null, null, { context: ContextB })
-)(MyComponent);
+  connect(mapStateB, null, null, { context: ContextB }),
+)(MyComponent)
 ```
 
 ## Using `ReactReduxContext` Directly
