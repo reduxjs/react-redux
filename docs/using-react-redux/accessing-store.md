@@ -59,7 +59,7 @@ export default connect(
 const ConnectedComponent = connect(
   mapState,
   mapDispatch
-)(MyComponent)
+)(MyComponent);
 
 // Later, pass the custom context as a prop to the connected component
 <ConnectedComponent context={MyContext} />
@@ -96,7 +96,7 @@ const storeB = createStore(reducerB);
 // supply the context instances to Provider
 function App() {
   return (
-    <Provider store={storeA} context={ContextA} />
+    <Provider store={storeA} context={ContextA}>
       <Provider store={storeB} context={ContextB}>
         <RootModule />
       </Provider>
@@ -106,10 +106,11 @@ function App() {
 
 // fetch the corresponding store with connected components
 // you need to use the correct context
-connect(mapStateA, null, null, { context: ContextA })(MyComponentA)
+connect(mapStateA, null, null, { context: ContextA })(MyComponentA);
 
 // You may also pass the alternate context instance directly to the connected component instead
-<ConnectedMyComponentA context={ContextA} />
+const ConnectedMyComponentA = connect(mapStateA)(MyComponentA);
+<ConnectedMyComponentA context={ContextA} />;
 
 // it is possible to chain connect()
 // in this case MyComponent will receive merged props from both stores
