@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.test.json",
+  "compilerOptions": {
+    "strictFunctionTypes": false,
+    "paths": {
+      "react-redux": ["./node_modules/react-redux"]
+    }
+  },
+  "include": ["test/typetests/bivariant-equality.test-d.ts"]
+}
