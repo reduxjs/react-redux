@@ -168,9 +168,37 @@ jobs:
       - name: Install dependencies
         run: pnpm install
 
-      # Note: We currently expect "FalseCJS" failures for Node16 + `moduleResolution: "node16",
       - name: Run are-the-types-wrong
-        run: pnpm exec attw ./package.tgz --format table --ignore-rules false-cjs --exclude-entrypoints alternate-renderers
+        run: pnpm exec attw ./package.tgz --format table --profile esm-only
+
+      - name: Lint tarball with publint
+        run: pnpm exec publint ./package.tgz --strict
+
+  test-esm-package:
+    name: Test ESM/RSC package on Node ${{ matrix.node }}
+    needs: [build]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['20.19.0', '22.12.0', '24.x']
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@84cb39b217b10273981911c288cd62326dc7c6d2 # v2.0.2
+        with:
+          install: false
+      - uses: actions/setup-node@cdca7365b2dadb8aad0a33bc7601856ffabcc48e # v4.3.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: package
+          path: .
+      - run: pnpm test:package
 
   test-published-artifact:
     name: Test Published Artifact ${{ matrix.example }}
@@ -239,6 +267,9 @@ jobs:
         working-directory: ${{ runner.temp }}/redux-toolkit/examples/publish-ci/${{ matrix.example }}
         run: ls -l .
 
+      - name: Prepare React Redux 10 consumer fixtures
+        run: node scripts/preparePublishCi.mjs "$RUNNER_TEMP/redux-toolkit/examples/publish-ci/${{ matrix.example }}"
+
       - name: Install build artifact
         working-directory: ${{ runner.temp }}/redux-toolkit/examples/publish-ci/${{ matrix.example }}
         run: pnpm add ./package.tgz
@@ -264,6 +295,13 @@ jobs:
           BROWSERSLIST_IGNORE_OLD_DATA: true
         working-directory: ${{ runner.temp }}/redux-toolkit/examples/publish-ci/${{ matrix.example }}
         run: pnpm build
+
+      - name: Build Metro with package exports disabled
+        if: matrix.example == 'react-native'
+        working-directory: ${{ runner.temp }}/redux-toolkit/examples/publish-ci/react-native
+        run: |
+          pnpm exec react-native bundle --config metro.no-exports.config.cjs --entry-file index.js --bundle-output build-no-exports/bundle.js --sourcemap-output build-no-exports/bundle.js.map --platform android --assets-dest build-no-exports/assets
+          node "$GITHUB_WORKSPACE/scripts/checkMetroFallback.mjs" build-no-exports/bundle.js.map
 
       - name: Install Playwright browser
         if: matrix.example == 'next' || matrix.example == 'vite'

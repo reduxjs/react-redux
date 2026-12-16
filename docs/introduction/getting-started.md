@@ -55,6 +55,12 @@ You'll also need to [install Redux Toolkit](/toolkit/introduction/getting-starte
 
 React-Redux v8 is written in TypeScript, so all types are automatically included.
 
+### React Redux 10 package format
+
+React Redux 10 ships ES modules and `.d.mts` declarations. Node.js consumers need `^20.19.0 || >=22.12.0`, which support both `import` and synchronous `require()` of ES modules. Applications on older Node.js versions should keep using React Redux 9.
+
+Import from `react-redux` rather than from `dist/` files. The separate CommonJS, legacy ESM, browser-ready, and React Native builds are removed. Metro resolves the standard ES module, including when package exports are disabled. The React Server Components condition remains available. Configure your bundler to replace `process.env.NODE_ENV` for production builds.
+
 ## API Overview
 
 ### `Provider`

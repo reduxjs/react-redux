@@ -10,25 +10,23 @@
   "license": "MIT",
   "author": "Dan Abramov <dan.abramov@me.com> (https://github.com/gaearon)",
   "homepage": "https://github.com/reduxjs/react-redux",
-  "repository": "github:reduxjs/react-redux",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/reduxjs/react-redux.git"
+  },
   "bugs": "https://github.com/reduxjs/react-redux/issues",
-  "module": "dist/react-redux.legacy-esm.js",
-  "main": "dist/cjs/index.js",
-  "react-native": "./dist/react-redux.legacy-esm.js",
-  "types": "dist/react-redux.d.ts",
+  "main": "dist/react-redux.mjs",
+  "types": "dist/react-redux.d.mts",
   "exports": {
     "./package.json": "./package.json",
     ".": {
-      "types": "./dist/react-redux.d.ts",
+      "types": "./dist/react-redux.d.mts",
       "react-server": "./dist/rsc.mjs",
-      "react-native": "./dist/react-redux.legacy-esm.js",
-      "import": "./dist/react-redux.mjs",
-      "default": "./dist/cjs/index.js"
+      "default": "./dist/react-redux.mjs"
     },
     "./alternate-renderers": {
-      "types": "./dist/react-redux.d.ts",
-      "import": "./dist/react-redux.mjs",
-      "default": "./dist/cjs/index.js"
+      "types": "./dist/react-redux.d.mts",
+      "default": "./dist/react-redux.mjs"
     }
   },
   "sideEffects": false,
@@ -46,12 +44,13 @@
     "prepack": "pnpm build",
     "test": "vitest --run --typecheck",
     "test:watch": "vitest --watch",
-    "type-tests": "tsc --noEmit -p tsconfig.test.json"
+    "type-tests": "tsc --noEmit -p tsconfig.test.json",
+    "test:package": "node scripts/testPackage.mjs"
   },
   "peerDependencies": {
     "@types/react": "^18.2.25 || ^19",
     "react": "^18.0 || ^19",
-    "redux": "^5.0.0"
+    "redux": "^5.0.0 || ^6.0.0"
   },
   "peerDependenciesMeta": {
     "@types/react": {
@@ -81,6 +80,7 @@
     "oxfmt": "^0.63.0",
     "oxlint": "^1.78.0",
     "pkg-pr-new": "^0.0.75",
+    "publint": "0.3.25",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-redux-v9": "npm:react-redux@9.3.1",
