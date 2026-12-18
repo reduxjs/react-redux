@@ -440,7 +440,7 @@ export const ExampleComponent = ({ value }) => {
 
 The `<Provider>` component allows you to specify an alternate context via the `context` prop. This is useful if you're building a complex reusable component, and you don't want your store to collide with any Redux store your consumers' applications might use.
 
-To access an alternate context via the hooks API, use the hook creator functions:
+To access an alternate context via the hooks API, use the hook creator functions. In this example, `./store` exports the component's own Redux store, separate from the store used by the host application.
 
 ```js
 import React from 'react'
@@ -450,6 +450,7 @@ import {
   createDispatchHook,
   createSelectorHook,
 } from 'react-redux'
+import { store as myStore } from './store'
 
 const MyContext = React.createContext(null)
 
@@ -457,8 +458,6 @@ const MyContext = React.createContext(null)
 export const useStore = createStoreHook(MyContext)
 export const useDispatch = createDispatchHook(MyContext)
 export const useSelector = createSelectorHook(MyContext)
-
-const myStore = createStore(rootReducer)
 
 export function MyProvider({ children }) {
   return (
