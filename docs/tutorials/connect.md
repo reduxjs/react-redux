@@ -86,7 +86,7 @@ First we need to make the `store` available to our app. To do this, we wrap our 
 ```jsx
 // index.js
 import React from 'react'
-import ReactDOM from 'react-dom'
+import ReactDOM from 'react-dom/client'
 import TodoApp from './TodoApp'
 
 import { Provider } from 'react-redux'
