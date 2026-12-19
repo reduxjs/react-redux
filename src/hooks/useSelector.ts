@@ -1,5 +1,3 @@
-//import * as React from 'react'
-import { useSyncExternalStoreWithSelector } from 'use-sync-external-store/with-selector.js'
 import type { ReactReduxContextValue } from '../components/Context'
 import { ReactReduxContext } from '../components/Context'
 import type { EqualityFn } from '../types'
@@ -203,6 +201,82 @@ function useDevModeCheckedSelector<TState, Selected>(
 }
 
 /**
+ * Per-hook state, kept in a ref. `value` is the selection most recently
+ * returned by any of this hook's snapshot functions. `snapshot` is the
+ * snapshot function pair for the current selector, equality function and
+ * store; it is replaced whenever one of those changes.
+ */
+interface SelectionCache<TState, Selected> {
+  hasValue: boolean
+  value: Selected | undefined
+  snapshot: SnapshotFunctions<TState, Selected> | null
+}
+
+interface SnapshotFunctions<TState, Selected> {
+  selector: (state: TState) => Selected
+  equalityFn: EqualityFn<Selected>
+  getState: () => TState
+  getServerState: (() => TState) | undefined
+  getSnapshot: () => Selected
+  getServerSnapshot: () => Selected
+}
+
+/**
+ * Builds the `getSnapshot` functions passed to `useSyncExternalStore`.
+ *
+ * Each pair closes over one selector and equality function and memoizes its
+ * result on the store state it was computed from. React keeps the pair from
+ * the last committed render and only switches to a new one at commit, so a
+ * render that React discards (an interrupted transition, a suspended render)
+ * never changes what the committed subscription compares against.
+ *
+ * A new pair compares its first result against the latest selection from
+ * this hook, so a selector that changes identity every render (an inline
+ * arrow function) still returns the previous reference when `equalityFn`
+ * says the result is unchanged.
+ */
+function createSnapshotFunctions<TState, Selected>(
+  cache: SelectionCache<TState, Selected>,
+  selector: (state: TState) => Selected,
+  equalityFn: EqualityFn<Selected>,
+  getState: () => TState,
+  getServerState: (() => TState) | undefined,
+): SnapshotFunctions<TState, Selected> {
+  let hasMemo = false
+  let memoizedState: TState
+  let memoizedSelection: Selected
+
+  const select = (state: TState): Selected => {
+    if (hasMemo && Object.is(memoizedState, state)) {
+      return memoizedSelection
+    }
+    const selection = selector(state)
+    const previous: Selected = hasMemo
+      ? memoizedSelection
+      : (cache.value as Selected)
+    memoizedState = state
+    if ((hasMemo || cache.hasValue) && equalityFn(previous, selection)) {
+      memoizedSelection = previous
+    } else {
+      memoizedSelection = selection
+    }
+    hasMemo = true
+    cache.hasValue = true
+    cache.value = memoizedSelection
+    return memoizedSelection
+  }
+
+  return {
+    selector,
+    equalityFn,
+    getState,
+    getServerState,
+    getSnapshot: () => select(getState()),
+    getServerSnapshot: () => select((getServerState || getState)()),
+  }
+}
+
+/**
  * Hook factory, which creates a `useSelector` hook bound to a given context.
  *
  * @param {React.Context} [context=ReactReduxContext] Context passed to your `<Provider>`.
@@ -260,12 +334,33 @@ export function createSelectorHook(
       )
     }
 
-    const selectedState = useSyncExternalStoreWithSelector(
+    const cacheRef = React.useRef<SelectionCache<TState, Selected> | null>(null)
+    if (cacheRef.current === null) {
+      cacheRef.current = { hasValue: false, value: undefined, snapshot: null }
+    }
+    const cache = cacheRef.current
+    let snapshot = cache.snapshot
+    if (
+      snapshot === null ||
+      snapshot.selector !== wrappedSelector ||
+      snapshot.equalityFn !== equalityFn ||
+      snapshot.getState !== store.getState ||
+      snapshot.getServerState !== getServerState
+    ) {
+      snapshot = createSnapshotFunctions(
+        cache,
+        wrappedSelector,
+        equalityFn,
+        store.getState,
+        getServerState,
+      )
+      cache.snapshot = snapshot
+    }
+
+    const selectedState = React.useSyncExternalStore(
       subscription.addNestedSub,
-      store.getState,
-      getServerState || store.getState,
-      wrappedSelector,
-      equalityFn,
+      snapshot.getSnapshot,
+      snapshot.getServerSnapshot,
     )
 
     React.useDebugValue(selectedState)
