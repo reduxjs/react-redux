@@ -795,9 +795,10 @@ function _connect<
         ? props.store!
         : contextValue!.store
 
-      const getServerState = didStoreComeFromContext
-        ? contextValue!.getServerState
-        : store.getState
+      const getServerState =
+        contextValue?.store === store
+          ? contextValue.getServerState
+          : store.getState
 
       const childPropsSelector = React.useMemo(() => {
         // The child props selector needs the store reference as an input.
