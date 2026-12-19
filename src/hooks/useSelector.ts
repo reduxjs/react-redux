@@ -118,6 +118,90 @@ export interface UseSelector<StateType = unknown> {
 
 const refEquality: EqualityFn<any> = (a, b) => a === b
 
+const EMPTY_OPTIONS: UseSelectorOptions<any> = {}
+
+function useDevModeCheckedSelector<TState, Selected>(
+  selector: (state: TState) => Selected,
+  equalityFn: EqualityFn<Selected>,
+  equalityFnOrOptions: EqualityFn<Selected> | UseSelectorOptions<Selected>,
+  reduxContext: ReactReduxContextValue<any, any>,
+): (state: TState) => Selected {
+  const firstRun = React.useRef(true)
+
+  return React.useCallback<typeof selector>(
+    {
+      [selector.name](state: TState) {
+        const selected = selector(state)
+        if (process.env.NODE_ENV !== 'production') {
+          const { devModeChecks = {} } =
+            typeof equalityFnOrOptions === 'function' ? {} : equalityFnOrOptions
+          const { identityFunctionCheck, stabilityCheck } = reduxContext
+          const {
+            identityFunctionCheck: finalIdentityFunctionCheck,
+            stabilityCheck: finalStabilityCheck,
+          } = {
+            stabilityCheck,
+            identityFunctionCheck,
+            ...devModeChecks,
+          }
+          if (
+            finalStabilityCheck === 'always' ||
+            (finalStabilityCheck === 'once' && firstRun.current)
+          ) {
+            const toCompare = selector(state)
+            if (!equalityFn(selected, toCompare)) {
+              let stack: string | undefined = undefined
+              try {
+                throw new Error()
+              } catch (e) {
+                // eslint-disable-next-line no-extra-semi
+                ;({ stack } = e as Error)
+              }
+              console.warn(
+                'Selector ' +
+                  (selector.name || 'unknown') +
+                  ' returned a different result when called with the same parameters. This can lead to unnecessary rerenders.' +
+                  '\nSelectors that return a new reference (such as an object or an array) should be memoized: https://redux.js.org/usage/deriving-data-selectors#optimizing-selectors-with-memoization',
+                {
+                  state,
+                  selected,
+                  selected2: toCompare,
+                  stack,
+                },
+              )
+            }
+          }
+          if (
+            finalIdentityFunctionCheck === 'always' ||
+            (finalIdentityFunctionCheck === 'once' && firstRun.current)
+          ) {
+            // @ts-ignore
+            if (selected === state) {
+              let stack: string | undefined = undefined
+              try {
+                throw new Error()
+              } catch (e) {
+                // eslint-disable-next-line no-extra-semi
+                ;({ stack } = e as Error)
+              }
+              console.warn(
+                'Selector ' +
+                  (selector.name || 'unknown') +
+                  ' returned the root state when called. This can lead to unnecessary rerenders.' +
+                  '\nSelectors that return the entire state are almost certainly a mistake, as they will cause a rerender whenever *anything* in state changes.',
+                { stack },
+              )
+            }
+          }
+          if (firstRun.current) firstRun.current = false
+        }
+        return selected
+      },
+    }[selector.name],
+    [selector],
+  )
+}
+
 /**
  * Hook factory, which creates a `useSelector` hook bound to a given context.
  *
@@ -139,12 +223,14 @@ export function createSelectorHook(
     selector: (state: TState) => Selected,
     equalityFnOrOptions:
       | EqualityFn<NoInfer<Selected>>
-      | UseSelectorOptions<NoInfer<Selected>> = {},
+      | UseSelectorOptions<NoInfer<Selected>> = EMPTY_OPTIONS,
   ): Selected => {
-    const { equalityFn = refEquality } =
+    const equalityFn =
       typeof equalityFnOrOptions === 'function'
-        ? { equalityFn: equalityFnOrOptions }
-        : equalityFnOrOptions
+        ? equalityFnOrOptions
+        : equalityFnOrOptions.equalityFn === undefined
+          ? refEquality
+          : equalityFnOrOptions.equalityFn
     if (process.env.NODE_ENV !== 'production') {
       if (!selector) {
         throw new Error(`You must pass a selector to useSelector`)
@@ -163,82 +249,16 @@ export function createSelectorHook(
 
     const { store, subscription, getServerState } = reduxContext
 
-    const firstRun = React.useRef(true)
-
-    const wrappedSelector = React.useCallback<typeof selector>(
-      {
-        [selector.name](state: TState) {
-          const selected = selector(state)
-          if (process.env.NODE_ENV !== 'production') {
-            const { devModeChecks = {} } =
-              typeof equalityFnOrOptions === 'function'
-                ? {}
-                : equalityFnOrOptions
-            const { identityFunctionCheck, stabilityCheck } = reduxContext
-            const {
-              identityFunctionCheck: finalIdentityFunctionCheck,
-              stabilityCheck: finalStabilityCheck,
-            } = {
-              stabilityCheck,
-              identityFunctionCheck,
-              ...devModeChecks,
-            }
-            if (
-              finalStabilityCheck === 'always' ||
-              (finalStabilityCheck === 'once' && firstRun.current)
-            ) {
-              const toCompare = selector(state)
-              if (!equalityFn(selected, toCompare)) {
-                let stack: string | undefined = undefined
-                try {
-                  throw new Error()
-                } catch (e) {
-                  // eslint-disable-next-line no-extra-semi
-                  ;({ stack } = e as Error)
-                }
-                console.warn(
-                  'Selector ' +
-                    (selector.name || 'unknown') +
-                    ' returned a different result when called with the same parameters. This can lead to unnecessary rerenders.' +
-                    '\nSelectors that return a new reference (such as an object or an array) should be memoized: https://redux.js.org/usage/deriving-data-selectors#optimizing-selectors-with-memoization',
-                  {
-                    state,
-                    selected,
-                    selected2: toCompare,
-                    stack,
-                  },
-                )
-              }
-            }
-            if (
-              finalIdentityFunctionCheck === 'always' ||
-              (finalIdentityFunctionCheck === 'once' && firstRun.current)
-            ) {
-              // @ts-ignore
-              if (selected === state) {
-                let stack: string | undefined = undefined
-                try {
-                  throw new Error()
-                } catch (e) {
-                  // eslint-disable-next-line no-extra-semi
-                  ;({ stack } = e as Error)
-                }
-                console.warn(
-                  'Selector ' +
-                    (selector.name || 'unknown') +
-                    ' returned the root state when called. This can lead to unnecessary rerenders.' +
-                    '\nSelectors that return the entire state are almost certainly a mistake, as they will cause a rerender whenever *anything* in state changes.',
-                  { stack },
-                )
-              }
-            }
-            if (firstRun.current) firstRun.current = false
-          }
-          return selected
-        },
-      }[selector.name],
-      [selector],
-    )
+    let wrappedSelector = selector
+    if (process.env.NODE_ENV !== 'production') {
+      // NODE_ENV is fixed for a given build, so the hook order is too.
+      wrappedSelector = useDevModeCheckedSelector(
+        selector,
+        equalityFn,
+        equalityFnOrOptions,
+        reduxContext,
+      )
+    }
 
     const selectedState = useSyncExternalStoreWithSelector(
       subscription.addNestedSub,
