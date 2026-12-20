@@ -121,15 +121,16 @@ export function finalizeDependencies(
       collapsed.add(objPath)
     }
   }
+  // Encoded segments never contain '.', so every '.' separates an
+  // ancestor path: checking each one is O(depth), not O(collapsed).
   const underCollapsed = (path: string): boolean => {
-    for (const c of collapsed) {
-      if (
-        path.length > c.length &&
-        path.startsWith(c) &&
-        path[c.length] === '.'
-      ) {
-        return true
-      }
+    if (collapsed.size === 0) return false
+    for (
+      let i = path.lastIndexOf('.');
+      i > 0;
+      i = path.lastIndexOf('.', i - 1)
+    ) {
+      if (collapsed.has(path.slice(0, i))) return true
     }
     return false
   }
