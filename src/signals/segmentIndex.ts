@@ -48,12 +48,11 @@ export interface SegmentIndex {
 }
 
 // One registration of a sub. Trie leaves hold registrations, not subs:
-// unregistering only flips `live`, and dead entries are dropped when the
-// trie is compacted. `stamp` dedupes a sub reached through several leaves
-// in one `collect`.
+// unregistering clears the subscriber, releasing the hook before trie
+// compaction. `stamp` dedupes a sub reached through several leaves in
+// one `collect`.
 interface Reg {
-  sub: CoarseSub
-  live: boolean
+  sub: CoarseSub | null
   stamp: number
   entries: number
 }
@@ -97,7 +96,7 @@ function compact(node: TrieNode): boolean {
     let n = 0
     for (let i = 0; i < regs.length; i++) {
       const reg = regs[i]
-      if (reg.live) regs[n++] = reg
+      if (reg.sub !== null) regs[n++] = reg
     }
     if (n === 0) node.regs = null
     else regs.length = n
@@ -125,7 +124,7 @@ export function createSegmentIndex(): SegmentIndex {
     if (regs === null) return
     for (let i = 0; i < regs.length; i++) {
       const reg = regs[i]
-      if (reg.live && reg.stamp !== stamp) {
+      if (reg.sub !== null && reg.stamp !== stamp) {
         reg.stamp = stamp
         hits.push(reg.sub)
       }
@@ -172,7 +171,7 @@ export function createSegmentIndex(): SegmentIndex {
   const index: Omit<SegmentIndex, 'size'> = {
     register(sub: CoarseSub): void {
       if (all.has(sub)) return
-      const reg: Reg = { sub, live: true, stamp: 0, entries: 0 }
+      const reg: Reg = { sub, stamp: 0, entries: 0 }
       all.set(sub, reg)
       const paths = sub.paths
       if (paths === null || isLeaf(paths)) {
@@ -187,7 +186,7 @@ export function createSegmentIndex(): SegmentIndex {
       const reg = all.get(sub)
       if (reg === undefined) return
       all.delete(sub)
-      reg.live = false
+      reg.sub = null
       if (reg.entries === 0) {
         wildcards.delete(sub)
         return
