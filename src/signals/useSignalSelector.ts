@@ -85,24 +85,10 @@ const useSignalSelectorImpl = <S, R>(
   const reduxContext = useBoundSignalContext<S>()
   const { store, registry } = reduxContext
 
-  // Track the latest equalityFn via a ref. Updated during render
-  // (idempotent ref write, same approach as React's
-  // useSyncExternalStoreWithSelector). The selector itself lives in the
-  // bridge; see setSelector.
-  const equalityFnRef = React.useRef(equalityFn)
-  equalityFnRef.current = equalityFn
-
-  // Dev-mode check settings. Per-hook `devModeChecks` overrides merge over
-  // the Provider-level defaults, matching stock useSelector. Kept in refs
-  // (idempotent render-phase writes) so the bridge closure always reads
-  // the latest values.
-  const devModeChecksRef = React.useRef<Partial<DevModeChecks>>(devModeChecks)
-  devModeChecksRef.current = devModeChecks
-  const contextRef = React.useRef(reduxContext)
-  contextRef.current = reduxContext
-
-  // Create the signal bridge once (stable across renders)
   const bridge = React.useMemo(() => {
+    let equal = equalityFn
+    let checks = devModeChecks
+    let context = reduxContext
     // Each bridge owns its selector, seeded from the render that created
     // it. A bridge built for a new store (or StrictMode's extra useMemo
     // call) never runs a selector that another bridge was handed.
@@ -163,7 +149,7 @@ const useSignalSelectorImpl = <S, R>(
     // when the selector's output actually changed. The equality function
     // is never called before the first value is seeded.
     const adopt = (value: R): boolean => {
-      if (hasResult && equalityFnRef.current(currentResult, value)) {
+      if (hasResult && equal(currentResult, value)) {
         return false
       }
       currentResult = value
@@ -255,11 +241,11 @@ const useSignalSelectorImpl = <S, R>(
     let firstRun = true
     const runDevModeChecks = (selected: R, proxy: S, rawState: S): void => {
       const { stabilityCheck = 'once', identityFunctionCheck = 'once' } =
-        contextRef.current
+        context
       const finalChecks: DevModeChecks = {
         stabilityCheck,
         identityFunctionCheck,
-        ...devModeChecksRef.current,
+        ...checks,
       }
 
       if (
@@ -270,7 +256,7 @@ const useSignalSelectorImpl = <S, R>(
         // same dependencies (idempotent) and returns proxy-consistent
         // values, so === / shallowEqual comparisons behave correctly.
         const toCompare = currentSelector(proxy)
-        if (!equalityFnRef.current(selected, toCompare)) {
+        if (!equal(selected, toCompare)) {
           let stack: string | undefined = undefined
           try {
             throw new Error()
@@ -589,7 +575,7 @@ const useSignalSelectorImpl = <S, R>(
         hasResult &&
         typeof newValue === 'object' &&
         newValue !== null &&
-        !equalityFnRef.current(currentResult, newValue) &&
+        !equal(currentResult, newValue) &&
         probeResultUnchanged()
       ) {
         return
@@ -613,7 +599,7 @@ const useSignalSelectorImpl = <S, R>(
       const state = store.getState()
       if (!isPlainObject(state)) return false
       try {
-        return equalityFnRef.current(currentResult, runUnregistered(state))
+        return equal(currentResult, runUnregistered(state))
       } catch {
         return false
       }
@@ -793,7 +779,7 @@ const useSignalSelectorImpl = <S, R>(
       // caches per server-state reference so repeated calls in one
       // hydration pass return an identical result.
       getServerSnapshot(): R {
-        const { getServerState } = contextRef.current
+        const { getServerState } = context
         if (getServerState === undefined) {
           return getSnapshot()
         }
@@ -805,36 +791,30 @@ const useSignalSelectorImpl = <S, R>(
         return serverResult as R
       },
 
-      getSelector: (): ((state: S) => R) => currentSelector,
-
-      setSelector,
+      update(
+        next: (state: S) => R,
+        nextEqual: EqualityFn<R>,
+        nextChecks: Partial<DevModeChecks>,
+        nextContext: SignalContextValue<S>,
+      ) {
+        equal = nextEqual
+        checks = nextChecks
+        context = nextContext
+        if (currentSelector !== next) {
+          // React rechecks after commit when the snapshot getter changes,
+          // including a store update in a layout effect before subscription.
+          this.getSnapshot = () => getSnapshot()
+          setSelector(next)
+        }
+      },
     }
-    // The selector is deliberately not a dependency: a new selector
-    // reaches an existing bridge through setSelector below.
   }, [store, registry])
 
-  // Render-phase selector swap: if this render brought a different
-  // selector function (inline selector closing over changed props),
-  // re-evaluate now so getSnapshot returns the new closure's value in
-  // this same render.
-  if (bridge.getSelector() !== selector) {
-    bridge.setSelector(selector)
-  }
-
-  // React only re-checks the snapshot after commit when getSnapshot's
-  // identity changed. Stock useSelector gets that for free from
-  // useSyncExternalStoreWithSelector, which derives a new getSnapshot per
-  // selector identity; a store change made in a layout effect is then
-  // rendered synchronously instead of waiting for the store listener.
-  // Hand React a wrapper keyed on the selector so the two match.
-  const getSnapshot = React.useMemo(
-    () => () => bridge.getSnapshot(),
-    [bridge, selector],
-  )
+  bridge.update(selector, equalityFn, devModeChecks, reduxContext)
 
   const selectedState = React.useSyncExternalStore(
     bridge.subscribe,
-    getSnapshot,
+    bridge.getSnapshot,
     bridge.getServerSnapshot,
   )
 
