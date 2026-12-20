@@ -176,7 +176,14 @@ const useSignalSelectorImpl = <S, R>(
     // The computed reads it, so bumping forces a re-evaluation with the
     // new closure — otherwise the selector would keep returning the old
     // closure's result until an unrelated store change fired a signal.
-    const selectorVersionSignal = signal(0)
+    let selectorVersionSignal: ReturnType<typeof signal<number>>
+    let selectorComputed: ReturnType<typeof computed<R>>
+
+    const build = () => {
+      selectorVersionSignal = signal(0)
+      selectorComputed = computed(evaluate)
+      built = true
+    }
 
     // Force a fresh evaluation of the computed WITHOUT notifying React.
     // Bumping the version signal dirties the computed; a plain .get()
@@ -316,7 +323,7 @@ const useSignalSelectorImpl = <S, R>(
     // settled after the selector returns: objects used only for identity
     // (`a === b`) and state objects embedded in the result depend on
     // their own version signals.
-    const selectorComputed = computed(() => {
+    const evaluate = (): R => {
       selectorVersionSignal.get()
       // pendingError reflects the LAST evaluation: a successful re-run
       // clears an earlier error.
@@ -373,7 +380,7 @@ const useSignalSelectorImpl = <S, R>(
       } finally {
         registry.evaluation.tracker = outerTracker
       }
-    })
+    }
 
     // Create the alien-signals effect that drives the deep tier: fires
     // when the computed value changes, applies the user's equalityFn,
@@ -562,7 +569,7 @@ const useSignalSelectorImpl = <S, R>(
         registry.segmentIndex.unregister(coarseSub)
         coarseSub = null
       }
-      built = true
+      build()
       if (counters !== null) counters.promotions++
       attachEffect()
       // The effect's first run evaluated the computed (isFirst skip);
@@ -709,11 +716,11 @@ const useSignalSelectorImpl = <S, R>(
                 // window). Fall back to the deep tier — its pendingError
                 // machinery owns surfacing (effect notify → getSnapshot
                 // rethrow into render).
-                built = true
+                build()
                 recomputeInPlace()
               }
             } else {
-              built = true
+              build()
               recomputeInPlace()
             }
           }
@@ -728,7 +735,7 @@ const useSignalSelectorImpl = <S, R>(
               // new-but-equal reference must not change the identity
               // React saw during render (that would force an immediate
               // extra re-render at subscribe time).
-              built = true
+              build()
               const value = selectorComputed.get()
               if (pendingError === null) {
                 adopt(value)
