@@ -176,14 +176,6 @@ const useSignalSelectorImpl = <S, R>(
       }
     }
 
-    const matchesCurrent = (value: R): boolean => {
-      try {
-        return equal(currentResult, value)
-      } catch {
-        return false
-      }
-    }
-
     // Bumped when the component re-renders with a different selector
     // function (e.g., an inline selector closing over changed props).
     // The computed reads it, so bumping forces a re-evaluation with the
@@ -224,11 +216,8 @@ const useSignalSelectorImpl = <S, R>(
         // picks up the fresh value in the same pass. Scheduling a
         // re-render here would loop forever for selectors that return a
         // new reference on every run.
+        // If the new closure threw, getSnapshot rethrows in this render.
         recomputeInPlace()
-        if (pendingError !== null) {
-          // The new closure threw — surface it in this render.
-          throw pendingError
-        }
         return
       }
 
@@ -546,7 +535,7 @@ const useSignalSelectorImpl = <S, R>(
       if (built || notifyReact === null) return
       if (counters !== null) counters.coarseHits++
       const state = store.getState()
-      if (promotion.promoteAfter === 0 || !isPlainObject(state)) {
+      if (!isPlainObject(state)) {
         // A non-plain root can't be probed; build the deep tier, as
         // subscribe() does for one.
         promote(false)
@@ -558,6 +547,7 @@ const useSignalSelectorImpl = <S, R>(
       if (outcome === 'threw') return
       if (
         ready &&
+        promotion.promoteAfter > 0 &&
         selectorEnumeratesCollection(state as S & object, currentSelector)
       ) {
         stayCoarse = true
@@ -587,47 +577,15 @@ const useSignalSelectorImpl = <S, R>(
       // The effect's first run evaluated the computed (isFirst skip);
       // this read returns the cached value.
       const newValue = selectorComputed.get()
-      if (pendingError !== null) {
-        // Zombie-child window: the dispatch that woke us also removed
-        // the entity. getSnapshot retries and surfaces or dissolves it.
-        notifyReact?.()
-        return
-      }
-      // The tracked result may be a new reference for an unchanged
-      // selection (see probeResultUnchanged); the probe's result is
-      // already current, so keep it.
-      if (afterProbe) return
-      if (
-        hasResult &&
-        typeof newValue === 'object' &&
-        newValue !== null &&
-        !matchesCurrent(newValue) &&
-        probeResultUnchanged()
-      ) {
-        return
-      }
+      // On an error (the dispatch that woke us also removed the entity) the
+      // effect's first run has already notified React, and getSnapshot
+      // retries and surfaces or dissolves it. After a probe the current
+      // result is up to date; the tracked result may be a new reference for
+      // the same selection, because a memoized selector sees tracking
+      // proxies as new inputs.
+      if (afterProbe || pendingError !== null) return
       if (adoptSafely(newValue)) {
         notifyReact?.()
-      }
-    }
-
-    // The tracked evaluation at promotion passes tracking proxies into the
-    // selector, so a memoized selector (a per-instance Reselect selector)
-    // sees new input references, misses its cache and returns a new
-    // reference even though nothing it reads changed. Before notifying,
-    // re-run the selector through a probe proxy, the same kind of input
-    // the coarse tier used: its memo cache still holds the entry from the
-    // last probe, so this is cheap, and an equal result means the hook
-    // keeps its current value and React is not notified. (The probe wraps
-    // nested objects in cached proxies, so raw state would miss that cache
-    // entry.) A throw here defers to the tracked result.
-    const probeResultUnchanged = (): boolean => {
-      const state = store.getState()
-      if (!isPlainObject(state)) return false
-      try {
-        return equal(currentResult, runUnregistered(state))
-      } catch {
-        return false
       }
     }
 
@@ -731,47 +689,42 @@ const useSignalSelectorImpl = <S, R>(
                 probe(state as S & object)
               } catch {
                 // The selector threw against the newer state (zombie
-                // window). Fall back to the deep tier — its pendingError
-                // machinery owns surfacing (effect notify → getSnapshot
-                // rethrow into render).
-                build()
-                recomputeInPlace()
+                // window). The deep tier's pendingError handling surfaces
+                // it (effect notify → getSnapshot rethrow into render).
+                ungateable = true
               }
             } else {
-              build()
-              recomputeInPlace()
+              ungateable = true
             }
           }
 
-          if (!built) {
-            if (ungateable) {
-              // Can't gate this footprint — build eagerly. On error the
-              // computed set pendingError; the effect's first run
-              // notifies and getSnapshot rethrows into render.
-              // Equality applies before adopting: the probe already
-              // seeded currentResult, and a selector that returns a
-              // new-but-equal reference must not change the identity
-              // React saw during render (that would force an immediate
-              // extra re-render at subscribe time).
-              build()
-              const value = selectorComputed.get()
-              if (pendingError === null) {
-                adoptSafely(value)
-              }
-            } else {
-              coarseSub = { paths: probePaths, onCoarseHit }
-              registry.segmentIndex.register(coarseSub)
-              if (
-                process.env.NODE_ENV !== 'production' &&
-                isPlainObject(probedState)
-              ) {
-                releasePatternCheck = noteCommittedHook(
-                  registry,
-                  probedState as S & object,
-                  probePaths,
-                  currentSelector as (state: S & object) => R,
-                )
-              }
+          if (ungateable) {
+            // Can't gate this footprint — build eagerly. On error the
+            // computed set pendingError; the effect's first run
+            // notifies and getSnapshot rethrows into render.
+            // Equality applies before adopting: the probe already
+            // seeded currentResult, and a selector that returns a
+            // new-but-equal reference must not change the identity
+            // React saw during render (that would force an immediate
+            // extra re-render at subscribe time).
+            build()
+            const value = selectorComputed.get()
+            if (pendingError === null) {
+              adoptSafely(value)
+            }
+          } else {
+            coarseSub = { paths: probePaths, onCoarseHit }
+            registry.segmentIndex.register(coarseSub)
+            if (
+              process.env.NODE_ENV !== 'production' &&
+              isPlainObject(probedState)
+            ) {
+              releasePatternCheck = noteCommittedHook(
+                registry,
+                probedState as S & object,
+                probePaths,
+                currentSelector as (state: S & object) => R,
+              )
             }
           }
         }

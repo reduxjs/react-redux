@@ -12,13 +12,15 @@ import { configureStore } from '@reduxjs/toolkit'
 import * as rtl from '@testing-library/react'
 import type { ReactNode } from 'react'
 import React, { StrictMode, useEffect, useLayoutEffect } from 'react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { legacy_createStore as createStore } from 'redux'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   connect,
   Provider as StockProvider,
   useSelector as useStockSelector,
 } from '../../../src/index'
 import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
+import { ErrorBoundary, replaceReducer } from '../helpers/react'
 
 afterEach(() => {
   rtl.cleanup()
@@ -346,3 +348,108 @@ describe.each(implementations)(
     })
   },
 )
+
+// Subscribing happens in a passive effect, after every layout effect of the
+// same commit. A dispatch in that window can change which state the selector
+// reads, so the hook has to watch the paths of the new state, not the ones it
+// recorded while rendering.
+describe('dispatch between a signal hook rendering and subscribing', () => {
+  type Shape = {
+    useB: boolean
+    a: { n: number }
+    b: { n: number } | null
+  }
+  const initial: Shape = { useB: false, a: { n: 1 }, b: { n: 10 } }
+  const selectActive = (s: Shape) => (s.useB ? s.b!.n : s.a.n)
+
+  function setup<S extends object>(
+    first: S,
+    selector: (s: S) => number,
+    inLayoutEffect: object,
+    inPassiveEffect?: object,
+  ) {
+    const store = createStore(replaceReducer, first)
+    const replace = (payload: object) => {
+      store.dispatch({ type: 'replace', payload })
+    }
+    function Reader() {
+      return <div data-testid="n">{useSignalSelector(selector)}</div>
+    }
+    // After Reader, so its passive effect runs once Reader has subscribed.
+    function Dispatcher() {
+      useLayoutEffect(() => replace(inLayoutEffect), [])
+      useEffect(() => {
+        if (inPassiveEffect !== undefined) replace(inPassiveEffect)
+      }, [])
+      return null
+    }
+    const view = rtl.render(
+      <SignalProvider store={store}>
+        <ErrorBoundary>
+          <Reader />
+        </ErrorBoundary>
+        <Dispatcher />
+      </SignalProvider>,
+    )
+    return { ...view, replace: (s: object) => rtl.act(() => replace(s)) }
+  }
+
+  it('watches the paths the selector reads in the new state', () => {
+    const switched = { ...initial, useB: true }
+    const { getByTestId, replace } = setup(initial, selectActive, switched)
+    expect(getByTestId('n').textContent).toBe('10')
+
+    replace({ ...switched, b: { n: 11 } })
+    expect(getByTestId('n').textContent).toBe('11')
+  })
+
+  it('recovers when the selector throws on the new state and the next dispatch repairs it', () => {
+    const broken = { ...initial, useB: true, b: null }
+    const repaired = { ...broken, b: { n: 20 } }
+    const { getByTestId, queryByTestId, replace } = setup(
+      initial,
+      selectActive,
+      broken,
+      repaired,
+    )
+    expect(queryByTestId('boundary')).toBeNull()
+    expect(getByTestId('n').textContent).toBe('20')
+
+    replace({ ...repaired, b: { n: 21 } })
+    expect(getByTestId('n').textContent).toBe('21')
+  })
+
+  it('keeps watching a root the selector enumerated before throwing', () => {
+    type Entries = Record<string, { n: number }>
+    const sumAll = (s: Entries) => {
+      const keys = Object.keys(s)
+      if (keys.length === 2) throw new Error('incomplete')
+      return keys.reduce((sum, key) => sum + s[key].n, 0)
+    }
+    const selectSum = (s: Entries) => (s.all ? sumAll(s) : s.a.n)
+    const first: Entries = { a: { n: 1 } }
+    const incomplete: Entries = { ...first, all: { n: 0 } }
+    const complete: Entries = { ...incomplete, b: { n: 2 } }
+    const { getByTestId, replace } = setup(
+      first,
+      selectSum,
+      incomplete,
+      complete,
+    )
+    expect(getByTestId('n').textContent).toBe('3')
+
+    replace({ ...complete, c: { n: 4 } })
+    expect(getByTestId('n').textContent).toBe('7')
+  })
+
+  it('surfaces the error in render when the selector still throws', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { queryByTestId } = setup(initial, selectActive, {
+      ...initial,
+      useB: true,
+      b: null,
+    })
+    expect(queryByTestId('boundary')).not.toBeNull()
+    spy.mockRestore()
+  })
+})

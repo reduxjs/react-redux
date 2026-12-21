@@ -1,11 +1,11 @@
 // When a coarse-tier hook builds its deep tier. A coarse hit re-runs the
 // selector through a probe proxy; a hook promotes once it has seen
-// `promoteAfter` hits that left its result unchanged. `promoteAfter: 0`
-// promotes on the first hit without a re-run. A ready hook whose selector
-// enumerates a keyed collection stays coarse instead (see onCoarseHit in
-// useSignalSelector). Promotions are not limited per dispatch: that would
-// turn a one-time cost into one where every waiting hook re-runs its probe
-// on each dispatch until its turn comes.
+// `promoteAfter` hits that left its result unchanged. A ready hook whose
+// selector enumerates a keyed collection stays coarse instead (see
+// onCoarseHit in useSignalSelector). `promoteAfter: 0`, used by tests,
+// promotes every hook on its first hit, including those. Promotions are not
+// limited per dispatch: that would turn a one-time cost into one where every
+// waiting hook re-runs its probe on each dispatch until its turn comes.
 export interface PromotionPolicy {
   promoteAfter: number
 }

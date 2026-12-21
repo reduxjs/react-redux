@@ -66,6 +66,36 @@ function Watcher() {
   return <div>{String(value)}</div>
 }
 
+describe('promotion with promoteAfter: 0', () => {
+  it('promotes a hook that enumerates a collection on its first hit', () => {
+    globals[AFTER] = 0
+    const { store, bumpX } = makeStore()
+    const { registry, Capture } = createRegistryCapture()
+    function ItemTotal() {
+      const total = useSignalSelector(
+        (s: AppState) =>
+          Object.values(s.items).reduce((sum, i) => sum + i.n, 0),
+        noStabilityCheck,
+      )
+      return <div data-testid="total">{total}</div>
+    }
+    const { getByTestId } = rtl.render(
+      <SignalProvider store={store}>
+        <ItemTotal />
+        <Capture />
+      </SignalProvider>,
+    )
+    expect(registry().segmentIndex.size()).toBe(1)
+    for (const expected of ['2', '3']) {
+      rtl.act(() => {
+        store.dispatch(bumpX())
+      })
+      expect(getByTestId('total').textContent).toBe(expected)
+      expect(registry().segmentIndex.size()).toBe(0)
+    }
+  })
+})
+
 describe('promotion of hooks that enumerate a collection', () => {
   beforeEach(() => {
     globals[AFTER] = 1

@@ -7,8 +7,15 @@
 import { configureStore, createSelector, createSlice } from '@reduxjs/toolkit'
 import * as rtl from '@testing-library/react'
 import React, { useMemo } from 'react'
+import { legacy_createStore as createStore } from 'redux'
+import type { Store } from 'redux'
 import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
 import { noStabilityCheck } from '../helpers/env'
+import {
+  createRegistryCapture,
+  ErrorBoundary,
+  replaceReducer,
+} from '../helpers/react'
 
 interface Reaction {
   emoji: string
@@ -128,6 +135,43 @@ describe('promotion with unchanged results', () => {
     expect(renders).toBe(1)
   })
 
+  it('keeps the current reference when the tracked run returns a new one', () => {
+    const page = { views: 0, tags: [{ name: 'x' }] }
+    const store = createStore(replaceReducer, { page })
+    type State = { page: typeof page }
+    const { registry, Capture } = createRegistryCapture()
+    const selectNames = createSelector(
+      [(s: State) => s.page.tags, (s: State) => s.page.views > 100],
+      (tags, popular) => (popular ? [] : tags.map((tag) => tag.name)),
+    )
+    const seen = new Set<unknown>()
+    let renders = 0
+    function Names() {
+      renders++
+      const names = useSignalSelector(selectNames, noStabilityCheck)
+      seen.add(names)
+      return <div>{names.join(',')}</div>
+    }
+    rtl.render(
+      <SignalProvider store={store as Store}>
+        <Names />
+        <Capture />
+      </SignalProvider>,
+    )
+    expect(registry().segmentIndex.size()).toBe(1)
+    for (const views of [1, 2, 3]) {
+      rtl.act(() => {
+        store.dispatch({
+          type: 'replace',
+          payload: { page: { ...page, views } },
+        })
+      })
+    }
+    expect(registry().segmentIndex.size()).toBe(0)
+    expect(renders).toBe(1)
+    expect(seen.size).toBe(1)
+  })
+
   it('re-renders on promotion when the result did change', () => {
     const { store, setSelf } = makeStore()
     let renders = 0
@@ -173,5 +217,48 @@ describe('promotion with unchanged results', () => {
       store.dispatch(addMessage(3))
     })
     expect(renders).toBe(1)
+  })
+})
+
+describe('a mounted hook whose root state stops being a plain object', () => {
+  class Root {
+    constructor(public item: { n: number } | null) {}
+  }
+
+  function setup() {
+    const store = createStore(replaceReducer, { item: { n: 1 } })
+    const compared: unknown[] = []
+    const equalityFn = (a: number, b: number) => {
+      compared.push(a, b)
+      return a === b
+    }
+    function Reader() {
+      const n = useSignalSelector(
+        (s: { item: { n: number } }) => s.item.n,
+        equalityFn,
+      )
+      return <div data-testid="n">{n}</div>
+    }
+    const view = rtl.render(
+      <SignalProvider store={store as Store}>
+        <ErrorBoundary>
+          <Reader />
+        </ErrorBoundary>
+      </SignalProvider>,
+    )
+    const replace = (payload: object) =>
+      rtl.act(() => {
+        store.dispatch({ type: 'replace', payload })
+      })
+    return { ...view, replace, compared }
+  }
+
+  it('surfaces a selector error in render without comparing it', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { queryByTestId, replace, compared } = setup()
+    expect(() => replace(new Root(null))).not.toThrow()
+    expect(queryByTestId('boundary')).not.toBeNull()
+    expect(compared.filter((value) => typeof value !== 'number')).toEqual([])
+    spy.mockRestore()
   })
 })

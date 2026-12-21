@@ -28,6 +28,7 @@ import {
 import * as rtl from '@testing-library/react'
 import React, { useCallback, useState } from 'react'
 import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
+import { ErrorBoundary } from '../helpers/react'
 
 interface Item {
   id: number
@@ -308,5 +309,40 @@ describe('equality function on a render-phase swap', () => {
 
     rtl.fireEvent.click(getByTestId('switch'))
     expect(getByTestId('name').textContent).toBe('two')
+  })
+})
+
+describe('swapping in a selector that throws', () => {
+  it.each([
+    ['coarse', 0],
+    ['deep', 2],
+  ])('%s tier: surfaces the error in that render', (_, touches) => {
+    const { store, actions } = makeStore()
+    function Watcher({ index }: { index: number }) {
+      const hasName = useSignalSelector(
+        (s: AppState) => s.items.list[index].name.length > 0,
+      )
+      return <div data-testid="name">{String(hasName)}</div>
+    }
+    const ui = (index: number) => (
+      <SignalProvider store={store}>
+        <ErrorBoundary>
+          <Watcher index={index} />
+        </ErrorBoundary>
+      </SignalProvider>
+    )
+    const { getByTestId, queryByTestId, rerender } = rtl.render(ui(0))
+    for (let i = 0; i < touches; i++) {
+      rtl.act(() => {
+        store.dispatch(actions.renameFirst(`name ${i}`))
+      })
+    }
+    expect(getByTestId('name').textContent).toBe('true')
+
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    rerender(ui(5))
+    expect(queryByTestId('name')).toBeNull()
+    expect(getByTestId('boundary').textContent).toMatch(/name/)
+    spy.mockRestore()
   })
 })
