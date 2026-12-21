@@ -24,9 +24,12 @@
  *   `SignalEngine.createScope()` is used by roughly twenty test call
  *   sites and by the reconcile benchmark engine, so removing it would
  *   mean rewriting those rather than saving meaningful code.
- * - `effectOper` and `effectScopeOper` collapse into one `stopEffect`.
- *   Upstream splits them only because the effect variant additionally
- *   runs a cleanup; a scope simply has no cleanup to run.
+ * - Effects cannot return a cleanup, and an effect created while another
+ *   one is running is not given upstream's child-effect handling
+ *   (`HasChildEffect`). Hooks notify React inside `untracked`, so nothing
+ *   in `src/` nests effects.
+ * - `effectOper` and `effectScopeOper` collapse into one `stopEffect`,
+ *   since neither kind of node has a cleanup to run.
  * - Nodes are classes that expose `get`/`set` directly instead of
  *   `Function.prototype.bind`-ed operators. The registry can then store
  *   the node itself, which makes the `unwatched` -> `release` identity
@@ -43,15 +46,13 @@ import type { Link, ReactiveNode } from 'alien-signals/system'
 import type { ReactiveComputed, ReactiveSignal } from './types'
 
 // `ReactiveFlags` is declared as a `const enum` upstream, which cannot
-// be imported under `isolatedModules`. These mirror it exactly, plus
-// `HasChildEffect`, which upstream's index.mjs also defines locally.
+// be imported under `isolatedModules`. These mirror it exactly.
 const Mutable = 1
 const Watching = 2
 const RecursedCheck = 4
 const Recursed = 8
 const Dirty = 16
 const Pending = 32
-const HasChildEffect = 64
 
 /**
  * Implemented by `pathSignalRegistry`. A signal node created with an
@@ -104,24 +105,8 @@ const system = /* @__PURE__ */ createReactiveSystem({
   },
 
   notify(node: ReactiveNode): void {
-    let effect = node as EffectNode
-    let insertIndex = queuedLength
-    let firstInsertedIndex = insertIndex
-    for (;;) {
-      queued[insertIndex++] = effect
-      effect.flags &= ~Watching
-      const next = effect.subs?.sub as EffectNode | undefined
-      if (next === undefined || !(next.flags & Watching)) {
-        break
-      }
-      effect = next
-    }
-    queuedLength = insertIndex
-    while (firstInsertedIndex < --insertIndex) {
-      const left = queued[firstInsertedIndex]
-      queued[firstInsertedIndex++] = queued[insertIndex]
-      queued[insertIndex] = left
-    }
+    node.flags &= ~Watching
+    queued[queuedLength++] = node as EffectNode
   },
 
   unwatched(node: ReactiveNode): void {
@@ -241,7 +226,7 @@ export class ComputedNode<T> implements ReactiveComputed<T>, ReactiveNode {
 
 /**
  * Covers both effects and effect scopes. A scope is an effect node with
- * no `fn` and no `cleanup`: it exists only to own child effects through
+ * no `fn`: it exists only to own child effects through
  * the dep links they create against it, so that stopping it cascades
  * `unwatched` down to them.
  *
@@ -249,8 +234,7 @@ export class ComputedNode<T> implements ReactiveComputed<T>, ReactiveNode {
  * carrying the `Watching` flag — scopes are created `Mutable`.
  */
 interface EffectNode extends ReactiveNode {
-  fn?: () => void | (() => void)
-  cleanup?: (() => void) | undefined
+  fn?: () => void
   deps: Link | undefined
   depsTail: Link | undefined
   subs: Link | undefined
@@ -302,10 +286,9 @@ export function computed<T>(getter: (previousValue?: T) => T): ComputedNode<T> {
   return new ComputedNode(getter)
 }
 
-export function effect(fn: () => void | (() => void)): () => void {
+export function effect(fn: () => void): () => void {
   const e: EffectNode = {
     fn,
-    cleanup: undefined,
     subs: undefined,
     subsTail: undefined,
     deps: undefined,
@@ -315,11 +298,10 @@ export function effect(fn: () => void | (() => void)): () => void {
   const prevSub = setActiveSub(e)
   if (prevSub !== undefined) {
     system.link(e, prevSub, 0)
-    prevSub.flags |= HasChildEffect
   }
   try {
     ++runDepth
-    e.cleanup = e.fn!() ?? undefined
+    fn()
   } finally {
     --runDepth
     activeSub = prevSub
@@ -349,7 +331,6 @@ export function effectScope(fn: () => void): () => void {
   const prevSub = setActiveSub(e)
   if (prevSub !== undefined) {
     system.link(e, prevSub, 0)
-    prevSub.flags |= HasChildEffect
   }
   try {
     fn()
@@ -359,29 +340,7 @@ export function effectScope(fn: () => void): () => void {
   return () => stopEffect(e)
 }
 
-/**
- * Unlink any child effects this sub created on its previous run. They
- * are re-created by the run that follows.
- *
- * @param sub - The effect or scope whose child effects are dropped.
- * @returns Nothing.
- */
-function unlinkChildEffects(sub: ReactiveNode): void {
-  let current = sub.depsTail
-  while (current !== undefined) {
-    const prev = current.prevDep
-    const dep = current.dep
-    if (!isComputedNode(dep) && !isSignalNode(dep)) {
-      system.unlink(current, sub)
-    }
-    current = prev
-  }
-}
-
 function updateComputed<T>(c: ComputedNode<T>): boolean {
-  if (c.flags & HasChildEffect) {
-    unlinkChildEffects(c)
-  }
   c.depsTail = undefined
   c.flags = Mutable | RecursedCheck
   const prevSub = setActiveSub(c)
@@ -404,22 +363,13 @@ function updateSignal<T>(s: SignalNode<T>): boolean {
 function run(e: EffectNode): void {
   const flags = e.flags
   if (flags & Dirty || (flags & Pending && system.checkDirty(e.deps!, e))) {
-    if (flags & HasChildEffect) {
-      unlinkChildEffects(e)
-    }
-    if (e.cleanup) {
-      runCleanup(e)
-      if (!e.flags) {
-        return
-      }
-    }
     e.depsTail = undefined
     e.flags = Watching | RecursedCheck
     const prevSub = setActiveSub(e)
     try {
       ++cycle
       ++runDepth
-      e.cleanup = e.fn!() ?? undefined
+      e.fn!()
     } finally {
       --runDepth
       activeSub = prevSub
@@ -427,7 +377,7 @@ function run(e: EffectNode): void {
       purgeDeps(e)
     }
   } else if (e.deps !== undefined) {
-    e.flags = Watching | (flags & HasChildEffect)
+    e.flags = Watching
   }
 }
 
@@ -449,23 +399,10 @@ function flush(): void {
   }
 }
 
-function runCleanup(e: EffectNode): void {
-  const cleanup = e.cleanup
-  e.cleanup = undefined
-  const prevSub = activeSub
-  activeSub = undefined
-  try {
-    cleanup!()
-  } finally {
-    activeSub = prevSub
-  }
-}
-
 /**
  * Dispose an effect or an effect scope: drop its flags, unlink every
  * dep it holds (which is what cascades `unwatched` down through
- * computeds to path signals), detach it from its parent, then run its
- * cleanup if it has one.
+ * computeds to path signals), then detach it from its parent.
  *
  * @param e - The effect or scope node to dispose.
  * @returns Nothing.
@@ -476,9 +413,6 @@ function stopEffect(e: EffectNode): void {
   const sub = e.subs
   if (sub !== undefined) {
     system.unlink(sub)
-  }
-  if (e.cleanup) {
-    runCleanup(e)
   }
 }
 
