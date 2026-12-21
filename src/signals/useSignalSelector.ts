@@ -104,6 +104,10 @@ const useSignalSelectorImpl = <S, R>(
     // zombie child: an entity was removed while a component selecting it
     // is still mounted). getSnapshot retries and rethrows if it persists.
     let pendingError: unknown = null
+    // The last comparison threw, so currentResult may be out of date.
+    // Separate from pendingError because re-evaluating the selector clears
+    // that one, and an unchanged selector result would not be compared again.
+    let adoptFailed = false
 
     // --- Coarse tier state ---
     // The hook starts "unbuilt": no tracking proxies, no path signals,
@@ -149,12 +153,35 @@ const useSignalSelectorImpl = <S, R>(
     // when the selector's output actually changed. The equality function
     // is never called before the first value is seeded.
     const adopt = (value: R): boolean => {
-      if (hasResult && equal(currentResult, value)) {
+      adoptFailed = true
+      const unchanged = hasResult && equal(currentResult, value)
+      adoptFailed = false
+      if (unchanged) {
         return false
       }
       currentResult = value
       hasResult = true
       return true
+    }
+
+    // Adopt outside of render, where an equality function's error must not
+    // reach the dispatch. Returns whether React has to read the snapshot
+    // again: the value changed, or the comparison threw and getSnapshot has
+    // to repeat it during render.
+    const adoptSafely = (value: R): boolean => {
+      try {
+        return adopt(value)
+      } catch {
+        return true
+      }
+    }
+
+    const matchesCurrent = (value: R): boolean => {
+      try {
+        return equal(currentResult, value)
+      } catch {
+        return false
+      }
     }
 
     // Bumped when the component re-renders with a different selector
@@ -182,7 +209,7 @@ const useSignalSelectorImpl = <S, R>(
         selectorVersionSignal.set(selectorVersionSignal.get() + 1)
         const value = selectorComputed.get()
         if (pendingError === null) {
-          adopt(value)
+          adoptSafely(value)
         }
       } finally {
         suppressNotify = false
@@ -402,11 +429,11 @@ const useSignalSelectorImpl = <S, R>(
           // synchronously inside recomputeInPlace, so skipping the check
           // here would adopt the new reference before recomputeInPlace
           // ever gets to reject it.
-          adopt(newValue)
+          adoptSafely(newValue)
           return
         }
 
-        if (adopt(newValue)) {
+        if (adoptSafely(newValue)) {
           notifyReact?.()
         }
       })
@@ -431,7 +458,7 @@ const useSignalSelectorImpl = <S, R>(
       )
       // A re-probe after a render-phase selector swap keeps the previous
       // reference for equal-but-new results.
-      const changed = adopt(value)
+      const changed = adoptSafely(value)
       probeRecord = record
       pathsChanged = record.changed
       probePaths = record.root
@@ -575,12 +602,12 @@ const useSignalSelectorImpl = <S, R>(
         hasResult &&
         typeof newValue === 'object' &&
         newValue !== null &&
-        !equal(currentResult, newValue) &&
+        !matchesCurrent(newValue) &&
         probeResultUnchanged()
       ) {
         return
       }
-      if (adopt(newValue)) {
+      if (adoptSafely(newValue)) {
         notifyReact?.()
       }
     }
@@ -675,10 +702,12 @@ const useSignalSelectorImpl = <S, R>(
       // whose `data` is a tracking proxy when `selectFromResult` is
       // used) and return them. Untrack here as on the tracked path.
       const state = store.getState()
-      if (state !== lastSnapshotState) {
-        lastSnapshotState = state
+      if (state !== lastSnapshotState || adoptFailed) {
         if (counters !== null) counters.rawEvals++
         adopt(runUnregistered(state))
+        // Set only on success, so that React's retry after a throw runs the
+        // selector again instead of returning the previous value.
+        lastSnapshotState = state
       }
       return currentResult
     }
@@ -687,6 +716,10 @@ const useSignalSelectorImpl = <S, R>(
       subscribe(onStoreChange: () => void): () => void {
         notifyReact = onStoreChange
         if (counters !== null) counters.hooksMounted++
+        // React can unsubscribe and re-subscribe without rendering
+        // (StrictMode, <Activity>). Checked before the effect is attached,
+        // because evaluating the selector updates lastSnapshotState.
+        const missedDispatch = built && store.getState() !== lastSnapshotState
 
         if (!built) {
           // A dispatch may have landed between render (probe) and
@@ -724,7 +757,7 @@ const useSignalSelectorImpl = <S, R>(
               build()
               const value = selectorComputed.get()
               if (pendingError === null) {
-                adopt(value)
+                adoptSafely(value)
               }
             } else {
               coarseSub = { paths: probePaths, onCoarseHit }
@@ -746,6 +779,12 @@ const useSignalSelectorImpl = <S, R>(
 
         if (built && disposeEffect === null) {
           attachEffect()
+          if (missedDispatch && pendingError === null) {
+            // The effect's first run only sets up tracking.
+            if (adoptSafely(selectorComputed.get())) {
+              notifyReact()
+            }
+          }
         }
 
         return () => {

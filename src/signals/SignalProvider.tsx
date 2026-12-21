@@ -83,29 +83,31 @@ export function SignalProvider<
   // + signal diff on each dispatch
   useIsomorphicLayoutEffect(() => {
     const { subscription } = contextValue
+    // Notification order: hooks in the deep tier during the diff, then
+    // coarse-tier hooks, then nested subscribers (useSelector, connect).
     const onStateChange = () => {
-      // Run signal diff BEFORE notifying nested subs, so computed values
-      // are up-to-date when useSelector/useSignalSelector read them
       const prev = signalState.prevState
       const next = store.getState()
       signalState.prevState = next
-      reconcileState(prev, next, registry, alienEngine)
+      try {
+        reconcileState(prev, next, registry, alienEngine)
 
-      // Coarse tier: wake deferred subscribers whose read paths changed.
-      // Runs before notifyNestedSubs so a promoted hook's
-      // deep graph and current result are ready when React reads its
-      // snapshot. collect() returns a snapshot array — subscribers
-      // unregister themselves from the index inside onCoarseHit.
-      if (prev !== next) {
-        signalState.promotion.promotedThisDispatch = 0
-        if (counters !== null) counters.dispatches++
-        const hits = registry.segmentIndex.collect(prev, next)
-        for (let i = 0; i < hits.length; i++) {
-          hits[i].onCoarseHit()
+        // Coarse tier: wake deferred subscribers whose read paths changed.
+        // Runs before notifyNestedSubs so a promoted hook's
+        // deep graph and current result are ready when React reads its
+        // snapshot. collect() returns a snapshot array — subscribers
+        // unregister themselves from the index inside onCoarseHit.
+        if (prev !== next) {
+          signalState.promotion.promotedThisDispatch = 0
+          if (counters !== null) counters.dispatches++
+          const hits = registry.segmentIndex.collect(prev, next)
+          for (let i = 0; i < hits.length; i++) {
+            hits[i].onCoarseHit()
+          }
         }
+      } finally {
+        subscription.notifyNestedSubs()
       }
-
-      subscription.notifyNestedSubs()
     }
     subscription.onStateChange = onStateChange
     subscription.trySubscribe()
