@@ -661,7 +661,7 @@ describe('diffAndUpdateSignals', () => {
   })
 
   describe('edge cases', () => {
-    it('handles empty objects', () => {
+    it('creates no signals for a key added to an untracked object', () => {
       const prev = {}
       const next = { a: 1 }
       const registry = createRegistry()
@@ -1135,8 +1135,12 @@ describe('identity-based array tracking: diff', () => {
         s.items[1].name
       })
 
-      // Should not throw — just works with last-wins semantics
-      expect(() => diffAndUpdateSignals(prev, next, '', registry)).not.toThrow()
+      diffAndUpdateSignals(prev, next, '', registry)
+
+      // Both elements share one path, so a change to either has to reach it.
+      expect(registry.getOrCreate('items.{id:1}.name', '').get()).toBe(
+        'Still Alice',
+      )
     })
 
     it('handles entity with id=0', () => {

@@ -6,6 +6,7 @@ import {
   getProxyTarget,
   registerRecordingHolder,
   unwrap,
+  shellDescriptor,
 } from './proxyIdentity'
 
 /**
@@ -172,21 +173,9 @@ function createScanRecorder(recordsReads: boolean): ScanRecorder {
       recorder.fallback = true
       return Reflect.ownKeys(holder.current as object)
     },
-    getOwnPropertyDescriptor(shell, prop) {
+    getOwnPropertyDescriptor(_obj, prop) {
       recorder.fallback = true
-      const desc = Object.getOwnPropertyDescriptor(
-        holder.current as object,
-        prop,
-      )
-      if (desc === undefined) return desc
-      // Frozen state props are non-configurable; the recorder's shell
-      // doesn't have them, so report configurable to satisfy proxy
-      // invariants. The array shell's own `length` is non-configurable
-      // and writable, which the report has to match.
-      if (prop === 'length' && Array.isArray(shell)) {
-        return { ...desc, writable: true }
-      }
-      return { ...desc, configurable: true }
+      return shellDescriptor(holder.current as object, prop)
     },
     getPrototypeOf() {
       return Object.getPrototypeOf(holder.current as object)

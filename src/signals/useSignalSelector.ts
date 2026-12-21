@@ -37,8 +37,7 @@ const refEquality: EqualityFn<any> = Object.is
 // cut off propagation and React would never be notified of the error.
 const SELECTOR_THREW = /* @__PURE__ */ Symbol('selector threw') as unknown
 
-// For a context value not built by <SignalProvider>. No cap and the
-// plain hit count, so the shared dispatch counters are never consulted.
+// For a context value not built by <SignalProvider>.
 const DEFAULT_PROMOTION = /* @__PURE__ */ createPromotionPolicy()
 
 /**
@@ -140,8 +139,9 @@ const useSignalSelectorImpl = <S, R>(
     let lastServerState: unknown = null
     let serverResult: R
     const promotion = reduxContext.promotion ?? DEFAULT_PROMOTION
-    // Coarse hits whose re-run left the result unchanged.
-    let unchangedHits = 0
+    // Coarse hits whose re-run left the result unchanged, counted over the
+    // whole mount: a changed result in between does not reset it.
+    let totalUnchangedHits = 0
     // The selector enumerated a keyed collection when the hook was ready to
     // promote, so it stays in the coarse tier for this mount.
     let stayCoarse = false
@@ -437,8 +437,9 @@ const useSignalSelectorImpl = <S, R>(
 
     // Run the selector once through the probe proxy: seeds currentResult
     // and records the coarse footprint (the state paths it read) without
-    // building tracking proxies or path signals. Throws propagate to the caller — mount render / selector
-    // swap, stock parity. Returns whether the selected value changed.
+    // building tracking proxies or path signals. Throws propagate to the
+    // caller (mount render or selector swap), as in stock useSelector.
+    // Returns whether the selected value changed.
     const probe = (state: S & object): boolean => {
       if (counters !== null) counters.probeEvals++
       const { value, record } = runProbe(
@@ -541,7 +542,7 @@ const useSignalSelectorImpl = <S, R>(
         promote(false)
         return
       }
-      const ready = !stayCoarse && unchangedHits >= promotion.promoteAfter
+      const ready = !stayCoarse && totalUnchangedHits >= promotion.promoteAfter
       if (counters !== null) counters.coarseReruns++
       const outcome = rerunCoarse(state as S & object)
       if (outcome === 'threw') return
@@ -557,7 +558,7 @@ const useSignalSelectorImpl = <S, R>(
       if (ready) {
         promote(true)
       } else if (outcome === 'unchanged') {
-        unchangedHits++
+        totalUnchangedHits++
       }
     }
 

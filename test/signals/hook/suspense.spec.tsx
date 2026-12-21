@@ -9,28 +9,21 @@
  * abandon: nothing render-phase may anchor itself in the provider-level
  * `PathSignalRegistry`, because no cleanup path will ever run for it.
  *
- * Today that invariant does not hold for UNGATEABLE hooks (selectors the
- * coarse probe can't gate: root enumeration, empty footprint, non-plain
- * root state). The mount-seeding path calls `selectorComputed.get()`
- * during render, which creates path signals in `registry.signals` and
- * links the computed to them. If the component never commits, those
- * entries stay in the registry until the state paths are pruned.
+ * UNGATEABLE hooks (selectors the coarse probe can't gate: root
+ * enumeration, empty footprint, non-plain root state) are the risky case,
+ * because they always need the deep tier. These tests assert that an
+ * uncommitted component leaves the registry exactly as it found it.
  *
- * These tests assert the DESIRED behavior: an uncommitted component
- * leaves the registry exactly as it found it. The ungateable cases fail
- * against the current implementation — that failure is the leak.
- *
- * Two of the failures go beyond the obvious suspend-forever case:
+ * Two cases go beyond a component that suspends forever:
  * - StrictMode double-invokes useMemo factories in dev, so a plain
- *   StrictMode mount creates TWO bridges, each of which eagerly builds;
- *   the discarded one is orphaned. Every ungateable mount leaks in dev.
- * - A component that suspends and LATER commits still leaks: React
- *   retries with a fresh build after showing the fallback, and the
- *   first render attempt's bridge is orphaned.
+ *   StrictMode mount creates TWO bridges and discards one.
+ * - A component that suspends and LATER commits: React retries with a
+ *   fresh build after showing the fallback, and discards the first
+ *   render attempt's bridge.
  *
  * Modeled on mobx-react-lite's strictAndConcurrentMode tests
  * (mobx-react-lite PRs #121 and #332), but where MobX must force GC and
- * observe FinalizationRegistry callbacks, our leak is anchored in the
+ * observe FinalizationRegistry callbacks, any leak here is anchored in the
  * registry Map, so `registry.debugStats()` observes it deterministically.
  */
 import { configureStore, createSlice } from '@reduxjs/toolkit'
@@ -80,9 +73,9 @@ const makeStore = () => {
 
 type AppState = ReturnType<ReturnType<typeof makeStore>['store']['getState']>
 
-// Enumerating the root makes the probe mark the hook ungateable, so the
-// mount path builds the deep graph eagerly, during render. The nested
-// read guarantees real path signals get created by that build.
+// Enumerating the root makes the probe mark the hook ungateable, so it
+// builds the deep graph when it subscribes instead of waiting for a
+// dispatch. The nested read guarantees that build creates path signals.
 const ungateableSelector = (s: AppState) => {
   Object.keys(s)
   return s.a.nested.n
@@ -135,7 +128,7 @@ describe('baseline: committed components already clean up', () => {
     )
 
     expect(getByTestId('n').textContent).toBe('0')
-    // Eager render-phase build: the deep graph exists before any dispatch.
+    // Built on subscribe: the deep graph exists before any dispatch.
     expect(registry().debugStats().signals).toBeGreaterThan(0)
 
     unmount()
@@ -270,13 +263,8 @@ describe('component suspends, then commits when the promise resolves', () => {
   })
 })
 
-describe("today's only recovery path: pruning when state paths disappear", () => {
-  it("a never-committed hook's leaked leaf signal is removed when its state key is deleted", async () => {
-    // This test documents CURRENT behavior, not desired behavior: the
-    // leaked path signal sits in the registry until the state key it
-    // tracks is deleted, and prune() removes it as part of normal diff
-    // processing. It passes today and should keep passing after the
-    // fix (at which point there is simply nothing to prune).
+describe('state keys read only by a component that never commits', () => {
+  it('leaves no signal for the key before or after it is deleted', () => {
     const { store, addDyn, removeDyn } = makeStore()
     const { registry, Capture } = createRegistryCapture()
     const gate = makeGate()
@@ -305,11 +293,7 @@ describe("today's only recovery path: pruning when state paths disappear", () =>
       </SignalProvider>,
     )
 
-    // Today the eager render-phase build creates the leaf signal even
-    // though the component never commits. Deleting the key must prune
-    // it — the registry must not keep entries for paths that no longer
-    // exist in state, regardless of who reads them. (Post-fix, nothing
-    // leaks in the first place and this holds trivially.)
+    expect(registry().debugPaths()).not.toContain('dyn.x.v')
     rtl.act(() => {
       store.dispatch(removeDyn('x'))
     })
@@ -348,7 +332,7 @@ describe('transitions', () => {
     expect(getByTestId('idle').textContent).toBe('idle')
 
     // Mount the suspending component inside a transition. The transition
-    // render runs the hook (and, today, the eager deep build), then
+    // render runs the hook, then
     // suspends; React holds the old UI, so nothing ever commits.
     rtl.act(() => {
       startTransition(() => {
@@ -430,11 +414,9 @@ describe('StrictMode', () => {
     const mounted = registry().debugStats()
 
     // StrictMode double-invokes the useMemo factory in dev, so TWO
-    // bridges were created at mount and each ran the eager deep build;
-    // only one of them ever gets a subscribe/unsubscribe pair. The
-    // committed one must keep working; the discarded one must not
-    // leave anything in the registry (today it does — that is the
-    // failure this test pins).
+    // bridges were created at mount, and only one of them ever gets a
+    // subscribe/unsubscribe pair. The committed one must keep working;
+    // the discarded one must not leave anything in the registry.
     rtl.act(() => {
       store.dispatch(bumpA())
     })

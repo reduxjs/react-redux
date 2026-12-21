@@ -2,10 +2,9 @@
  * Test entry point that presents the stock implementation under its own
  * names. See `./signals.ts` for how the two are selected.
  *
- * This exists so the stock run is pinned to the real stock hooks even
- * while `src/exports.ts` carries the benchmark override that points
- * `Provider`/`useSelector` at the signal versions. Explicit local
- * exports shadow `export *`.
+ * Explicit local exports shadow `export *`, so the stock run uses the
+ * stock hooks regardless of what `src/exports.ts` exports under these
+ * names.
  */
 export * from '../../src/index'
 

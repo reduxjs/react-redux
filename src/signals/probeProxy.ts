@@ -73,8 +73,8 @@ interface RunRecord extends ProbeRecord {
 // identity of the objects inside it and, in development, for the write
 // guard. Production returns arrays of primitives raw, which saves a trap
 // per element read. The tracked tier proxies them, so the identity of such
-// an array inside a selector is unspecified; its elements compare the same. The verdict is cached per array, since state arrays
-// are immutable.
+// an array inside a selector is unspecified; its elements compare the same.
+// The verdict is cached per array, since state arrays are immutable.
 const primitiveArrays = new WeakMap<object, boolean>()
 
 function isRawArray(value: object): boolean {

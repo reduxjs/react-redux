@@ -6,11 +6,10 @@
  */
 import { configureStore, createSlice } from '@reduxjs/toolkit'
 import * as rtl from '@testing-library/react'
-import React, { Component } from 'react'
-import type { ReactNode } from 'react'
+import React from 'react'
 import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
 import { noStabilityCheck } from '../helpers/env'
-import { createRegistryCapture } from '../helpers/react'
+import { createRegistryCapture, ErrorBoundary } from '../helpers/react'
 
 const AFTER = '__REACT_REDUX_SIGNALS_PROMOTE_AFTER__'
 const globals = globalThis as Record<string, unknown>
@@ -236,22 +235,6 @@ describe('hit-count promotion', () => {
     setPolicy(1)
     const { store, addItem, removeX } = makeStore()
     const { registry, Capture } = createRegistryCapture()
-    class Boundary extends Component<
-      { children: ReactNode },
-      { error: unknown }
-    > {
-      state = { error: null as unknown }
-      static getDerivedStateFromError(error: unknown) {
-        return { error }
-      }
-      render() {
-        return this.state.error ? (
-          <div data-testid="error">caught</div>
-        ) : (
-          this.props.children
-        )
-      }
-    }
     function Item() {
       const n = useSignalSelector(
         (s: AppState) => s.items.x.n,
@@ -262,9 +245,9 @@ describe('hit-count promotion', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const { getByTestId } = rtl.render(
       <SignalProvider store={store}>
-        <Boundary>
+        <ErrorBoundary>
           <Item />
-        </Boundary>
+        </ErrorBoundary>
         <Capture />
       </SignalProvider>,
     )
@@ -279,7 +262,7 @@ describe('hit-count promotion', () => {
         store.dispatch(removeX())
       }),
     ).not.toThrow()
-    expect(getByTestId('error').textContent).toBe('caught')
+    expect(getByTestId('boundary')).toBeTruthy()
     expect(registry().size()).toBe(0)
     spy.mockRestore()
   })
