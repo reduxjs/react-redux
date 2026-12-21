@@ -84,7 +84,11 @@ function setup(useTodo: () => unknown, signals = true) {
   return { store, view, dispatch }
 }
 
-function expectErrorIsolated({ store, view, dispatch }: ReturnType<typeof setup>) {
+function expectErrorIsolated({
+  store,
+  view,
+  dispatch,
+}: ReturnType<typeof setup>) {
   const listener = vi.fn()
   store.subscribe(listener)
   expect(() => dispatch('removeAndBump')).not.toThrow()
@@ -143,7 +147,8 @@ describe('an equality function that throws during a dispatch', () => {
   })
 })
 
-it.each([  ['coarse', Infinity],
+it.each([
+  ['coarse', Infinity],
   ['deep', 0],
 ])(
   'a module-level selector that throws in the %s tier surfaces in render',

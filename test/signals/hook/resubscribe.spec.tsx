@@ -21,7 +21,13 @@ afterEach(() => {
 // Enumerating the root builds the deep tier on the first subscribe; a plain
 // read stays in the coarse tier.
 const selectors: Array<[string, (s: State) => string]> = [
-  ['deep', (s) => Object.keys(s).map((k) => s[k as keyof State]).join(',')],
+  [
+    'deep',
+    (s) =>
+      Object.keys(s)
+        .map((k) => s[k as keyof State])
+        .join(','),
+  ],
   ['coarse', (s) => `${s.count},${s.other}`],
 ]
 
