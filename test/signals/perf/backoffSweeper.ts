@@ -1,4 +1,4 @@
-import type { Sweeper } from '../../../../src/signals/sweeper'
+import type { Sweeper } from '../../../src/signals/sweeper'
 
 interface PathRecord {
   /**

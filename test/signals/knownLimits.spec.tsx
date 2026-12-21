@@ -3,7 +3,7 @@
  * docs/api/useSignalSelector.md lists them ("Hard constraints", then
  * "Gotchas"). `it.fails` marks a test that asserts the behavior we want;
  * a plain `it` pins the current behavior of a limit that is by design.
- * Sweep policy shortfalls live in the table in
+ * The sweeper's shortfalls are listed in
  * internals/sweepPolicy/sweepPolicy.spec.ts.
  */
 import React from 'react'
