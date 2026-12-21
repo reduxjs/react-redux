@@ -1,3 +1,5 @@
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { createSelector } from '@reduxjs/toolkit'
 import { describe, it, expect } from 'vitest'
 import type { CoarseSub } from '../../../src/signals/segmentIndex'
@@ -59,6 +61,14 @@ function makeSub(paths: RecNode | null): CoarseSub & { hits: number } {
     },
   }
   return sub
+}
+
+async function collectGarbage(): Promise<void> {
+  setFlagsFromString('--expose-gc')
+  const gc: () => void = runInNewContext('gc')
+  // A WeakRef keeps its target alive until the current job ends.
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  gc()
 }
 
 describe('SegmentIndex', () => {
@@ -270,6 +280,27 @@ describe('SegmentIndex', () => {
     ).toEqual([other])
     index.unregister(other)
     expect(index.collect(prev, { ...prev, a: { v: 2, w: 2 } })).toHaveLength(0)
+  })
+
+  it('releases an unregistered sub while other subs stay registered', async () => {
+    const index = createSegmentIndex()
+    // Two live subs keep one dead entry below the compaction threshold.
+    const live = [makeSub(paths('a.v')), makeSub(paths('a.v'))]
+    live.forEach(index.register)
+    const registerTemporarily = (unregister: boolean) => {
+      const sub = makeSub(paths('a.v'))
+      index.register(sub)
+      if (unregister) index.unregister(sub)
+      return new WeakRef(sub)
+    }
+    const removed = registerTemporarily(true)
+    const registered = registerTemporarily(false)
+
+    await collectGarbage()
+
+    expect(removed.deref()).toBeUndefined()
+    expect(registered.deref()).toBeDefined()
+    expect(index.size()).toBe(3)
   })
 })
 

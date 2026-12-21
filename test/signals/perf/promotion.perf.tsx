@@ -358,7 +358,8 @@ const selectRowView = (s: SidebarState, id: string) => {
 const makeSelectMentionCounts = () =>
   createSelector([(s: SidebarState) => s.mentions], (mentions) => {
     const counts: Record<string, number> = {}
-    for (const m of Object.values(mentions)) counts[m.channelId] = (counts[m.channelId] ?? 0) + 1
+    for (const m of Object.values(mentions))
+      counts[m.channelId] = (counts[m.channelId] ?? 0) + 1
     return counts
   })
 const selectRowViewWithoutMentions = (s: SidebarState, id: string) => {
@@ -366,20 +367,32 @@ const selectRowViewWithoutMentions = (s: SidebarState, id: string) => {
   let online = 0
   for (const u of ch.memberIds) if (s.presence[u]) online++
   const names = ch.memberIds.slice(0, 3).map((u) => s.users.byId[u].name)
-  return { name: ch.name, online, names: names.join(', '), unread: s.unread[id] ?? 0 }
+  return {
+    name: ch.name,
+    online,
+    names: names.join(', '),
+    unread: s.unread[id] ?? 0,
+  }
 }
 type SidebarVariant = 'enumerate' | 'memo' | 'split'
 const sidebarApp = (variant: SidebarVariant) => (useSel: UseSel) => {
   const selectCounts = makeSelectMentionCounts()
   const useRowView = (id: string) => {
-    if (variant === 'enumerate') return useSel((s: SidebarState) => selectRowView(s, id), shallowEqual)
+    if (variant === 'enumerate')
+      return useSel((s: SidebarState) => selectRowView(s, id), shallowEqual)
     if (variant === 'memo') {
       return useSel(
-        (s: SidebarState) => ({ ...selectRowViewWithoutMentions(s, id), mentions: selectCounts(s)[id] ?? 0 }),
+        (s: SidebarState) => ({
+          ...selectRowViewWithoutMentions(s, id),
+          mentions: selectCounts(s)[id] ?? 0,
+        }),
         shallowEqual,
       )
     }
-    const view = useSel((s: SidebarState) => selectRowViewWithoutMentions(s, id), shallowEqual)
+    const view = useSel(
+      (s: SidebarState) => selectRowViewWithoutMentions(s, id),
+      shallowEqual,
+    )
     const mentions = useSel((s: SidebarState) => selectCounts(s)[id] ?? 0)
     return { ...view, mentions }
   }
@@ -496,32 +509,41 @@ describe('promotion policy microbenchmarks', () => {
     })
   })
 
-  it.each<SidebarVariant>(['enumerate', 'memo', 'split'])('sidebar %s', (variant) => {
-    const shapeName = variant === 'enumerate' ? 'sidebar' : `sidebar-${variant}`
-    runShape(shapeName, sidebarReducer, sidebarApp(variant), ({ timed }, random) => {
-      const pick = () => `c${Math.floor(random() * CHANNELS)}`
-      for (let cycle = 0; cycle < 16; cycle++) {
-        timed('switch', { type: 'switch', id: pick() })
-        for (let i = 0; i < 3; i++) timed('current', { type: 'current' })
-        for (let i = 0; i < 4; i++) {
-          const mention = random() < 0.3
-          timed(mention ? 'mention' : 'background', {
-            type: 'background',
-            id: pick(),
-            mention,
-          })
-        }
-        timed('presence', {
-          type: 'presence',
-          id: `u${Math.floor(random() * USERS)}`,
-        })
-        if (cycle % 4 === 3) {
-          timed('hide', { type: 'sidebar' })
-          timed('show', { type: 'sidebar' })
-        }
-      }
-    })
-  })
+  it.each<SidebarVariant>(['enumerate', 'memo', 'split'])(
+    'sidebar %s',
+    (variant) => {
+      const shapeName =
+        variant === 'enumerate' ? 'sidebar' : `sidebar-${variant}`
+      runShape(
+        shapeName,
+        sidebarReducer,
+        sidebarApp(variant),
+        ({ timed }, random) => {
+          const pick = () => `c${Math.floor(random() * CHANNELS)}`
+          for (let cycle = 0; cycle < 16; cycle++) {
+            timed('switch', { type: 'switch', id: pick() })
+            for (let i = 0; i < 3; i++) timed('current', { type: 'current' })
+            for (let i = 0; i < 4; i++) {
+              const mention = random() < 0.3
+              timed(mention ? 'mention' : 'background', {
+                type: 'background',
+                id: pick(),
+                mention,
+              })
+            }
+            timed('presence', {
+              type: 'presence',
+              id: `u${Math.floor(random() * USERS)}`,
+            })
+            if (cycle % 4 === 3) {
+              timed('hide', { type: 'sidebar' })
+              timed('show', { type: 'sidebar' })
+            }
+          }
+        },
+      )
+    },
+  )
 
   it('pane', () => {
     runShape('pane', paneReducer, paneApp, ({ timed }, random) => {

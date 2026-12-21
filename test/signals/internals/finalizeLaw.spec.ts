@@ -11,10 +11,11 @@ describe('finalizeDependencies counter laws', () => {
   type Item = { id: number; name: string; tags: { a: number } }
   const itemsState = (n: number) => ({
     todos: {
-      items: Array.from(
-        { length: n },
-        (_, i): Item => ({ id: i, name: `n${i}`, tags: { a: i } }),
-      ),
+      items: Array.from({ length: n }, (_, i): Item => ({
+        id: i,
+        name: `n${i}`,
+        tags: { a: i },
+      })),
     },
   })
   type ItemsState = ReturnType<typeof itemsState>
