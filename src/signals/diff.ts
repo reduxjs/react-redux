@@ -5,6 +5,7 @@ import {
   joinPath,
   keysMetaPath,
 } from './arrayKeys'
+import { counters } from './counters'
 import type { PathSignalRegistry } from './pathSignalRegistry'
 import type { SignalEngine } from './types'
 import { isPlainObject } from './objects'
@@ -27,6 +28,9 @@ function diffObject(
   const nextKeys = Object.keys(next)
   const prevKeys = Object.keys(prev)
   let keysChanged = prevKeys.length !== nextKeys.length
+  if (process.env.NODE_ENV !== 'production' && counters !== null) {
+    counters.diffKeys += nextKeys.length
+  }
 
   if (parentPath) {
     registry.update(parentPath, next)
@@ -171,6 +175,9 @@ export function diffAndUpdateSignals(
   // The self-inequality test catches NaN (NaN !== NaN would otherwise
   // fall through to the leaf branch and re-fire on every dispatch).
   if (prev === next || (prev !== prev && next !== next)) return
+  if (process.env.NODE_ENV !== 'production' && counters !== null) {
+    counters.diffNodes++
+  }
 
   // Both plain objects: recurse into properties
   if (isPlainObject(prev) && isPlainObject(next)) {

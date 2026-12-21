@@ -23,13 +23,21 @@ export interface SignalCounters {
   childProxies: number
   signalsCreated: number
   signalsReleased: number
+  // Development builds only: the sites are on the per-dispatch diff path, so
+  // production bundles leave them out.
+  /** State nodes the diff descended into. */
+  diffNodes: number
+  /** Keys the diff compared inside changed objects. */
+  diffKeys: number
+  /** `registry.hasPrefix` calls. */
+  prefixChecks: number
 }
 
 const readCounters = (): SignalCounters | null => {
   const target = (globalThis as { __REACT_REDUX_SIGNALS_COUNTERS__?: unknown })
     .__REACT_REDUX_SIGNALS_COUNTERS__
   if (typeof target !== 'object' || target === null) return null
-  const fields: SignalCounters = {
+  const fields = {
     dispatches: 0,
     hooksMounted: 0,
     hooksUnmounted: 0,
@@ -45,7 +53,13 @@ const readCounters = (): SignalCounters | null => {
     signalsCreated: 0,
     signalsReleased: 0,
   }
-  return Object.assign(target, fields)
+  return Object.assign(
+    target,
+    fields,
+    process.env.NODE_ENV !== 'production'
+      ? { diffNodes: 0, diffKeys: 0, prefixChecks: 0 }
+      : null,
+  ) as SignalCounters
 }
 
 let countersRead = false

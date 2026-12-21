@@ -667,6 +667,9 @@ export function createPathSignalRegistry(
     },
 
     hasPrefix(prefix: string): boolean {
+      if (process.env.NODE_ENV !== 'production' && counters !== null) {
+        counters.prefixChecks++
+      }
       if (pendingReleases.size !== 0) flushReleases()
       return (prefixCounts.get(prefix) || 0) > 0
     },
