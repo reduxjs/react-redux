@@ -15,7 +15,11 @@ import { keysMetaPath } from '../../../src/signals/arrayKeys'
 import { useSignalContext } from '../../../src/signals/context'
 import type { PathSignalRegistry } from '../../../src/signals/pathSignalRegistry'
 import { IS_SIGNALS, promoteOnFirstHit } from '../helpers/env'
-import { promoteToDeepTier, renderSignalSelector } from '../helpers/react'
+import {
+  promoteToDeepTier,
+  renderPromotedWithReplace,
+  renderSignalSelector,
+} from '../helpers/react'
 import { TOUCH, withTouch } from '../helpers/state'
 
 const slice = createSlice({
@@ -98,6 +102,86 @@ describe('key enumeration on state arrays', () => {
       })
     }
   }
+})
+
+describe('own-property checks and descriptors', () => {
+  type Entry = { n: number }
+  type S = { byId: Record<string, Entry | number>; list: number[] }
+  const makeState = (byId: S['byId'], list = [1, 2]): S => ({ byId, list })
+
+  // `keep` is read as a normal property so the parent counts as traversed
+  // and gets no dependency of its own.
+  const presence: Array<[string, (byId: S['byId']) => boolean]> = [
+    ['Object.hasOwn', (byId) => Object.hasOwn(byId, 'a')],
+    [
+      'hasOwnProperty',
+      (byId) => Object.prototype.hasOwnProperty.call(byId, 'a'),
+    ],
+    [
+      'getOwnPropertyDescriptor',
+      (byId) => Object.getOwnPropertyDescriptor(byId, 'a') !== undefined,
+    ],
+  ]
+
+  it.each(presence)('%s follows a key being added and removed', (_, has) => {
+    const { replace, seen } = renderPromotedWithReplace(
+      makeState({ keep: 1 }),
+      (s) => `${s.byId.keep} ${has(s.byId)}`,
+    )
+    expect(seen.current).toBe('1 false')
+    replace(makeState({ keep: 1, a: { n: 1 } }))
+    expect(seen.current).toBe('1 true')
+    replace(makeState({ keep: 1 }))
+    expect(seen.current).toBe('1 false')
+  })
+
+  it('hasOwn follows a key added with the value undefined', () => {
+    const { replace, seen } = renderPromotedWithReplace(
+      makeState({ keep: 1 }),
+      (s) => `${s.byId.keep} ${Object.hasOwn(s.byId, 'a')}`,
+    )
+    replace({ byId: { keep: 1, a: undefined }, list: [1, 2] })
+    expect(seen.current).toBe('1 true')
+  })
+
+  it('a descriptor value follows the property', () => {
+    const { replace, seen } = renderPromotedWithReplace(
+      makeState({ keep: 1, a: 1 }),
+      (s) =>
+        `${s.byId.keep} ${Object.getOwnPropertyDescriptor(s.byId, 'a')?.value}`,
+    )
+    replace(makeState({ keep: 1, a: 2 }))
+    expect(seen.current).toBe('1 2')
+  })
+
+  it('an array index descriptor follows the element', () => {
+    const { replace, seen } = renderPromotedWithReplace(
+      makeState({}, [1, 2]),
+      (s) =>
+        `${s.list.length} ${Object.getOwnPropertyDescriptor(s.list, 0)?.value}`,
+    )
+    replace(makeState({}, [5, 2]))
+    expect(seen.current).toBe('2 5')
+  })
+
+  it('Object.keys does not re-run when only a value changes', () => {
+    let runs = 0
+    const { replace, seen } = renderPromotedWithReplace(
+      makeState({ a: 1, b: 2 }),
+      (s) => {
+        runs++
+        return Object.keys(s.byId).join()
+      },
+    )
+    // Reads one collection that is not keyed by objects, so the hook
+    // promotes and its dependencies are per path.
+    replace(makeState({ a: 2, b: 2 }))
+    const before = runs
+    replace(makeState({ a: 3, b: 2 }))
+    expect(runs).toBe(before)
+    replace(makeState({ a: 3, c: 2 }))
+    expect(seen.current).toBe('a,c')
+  })
 })
 
 describe('frozen and extensible checks on state proxies', () => {

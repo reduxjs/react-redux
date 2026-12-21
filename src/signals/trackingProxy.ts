@@ -300,6 +300,27 @@ export function createTrackingProxy<T extends object>(
     return key
   }
 
+  // The evaluation in which this object's keys were last enumerated.
+  let keysEpoch = -1
+
+  // Record a check for whether a key exists.
+  const trackPresence = (prop: string): void => {
+    // An index check on an array depends on the array's length. Keyed
+    // arrays track elements at identity paths, so the diff never fires
+    // their index paths.
+    if (Array.isArray(target) && isIndexProp(prop)) {
+      registry.getOrCreate(joinPath(parentPath, 'length'), target.length).get()
+      return
+    }
+    const value = (target as Record<string, unknown>)[prop]
+    registry.getOrCreate(getPathKey(prop), value).get()
+    // Adding or removing a key that holds undefined leaves the value
+    // signal unchanged; only the key signal fires.
+    if (value === undefined) {
+      registry.getOrCreate(keysMetaPath(parentPath), KEYS_SEED).get()
+    }
+  }
+
   const proxy = new Proxy(shell, {
     get(_obj, prop, _receiver) {
       // Symbols: read from actual target (iterator protocol, toStringTag, etc.)
@@ -480,6 +501,7 @@ export function createTrackingProxy<T extends object>(
 
     // Track when selectors iterate keys (Object.keys, for...in, spread, etc.)
     ownKeys(_obj) {
+      keysEpoch = evaluation.epoch
       const leafTracker = evaluation.tracker
       // Plain non-root objects defer: if every own key gets read before
       // the evaluation ends, one version signal on the object covers the
@@ -502,28 +524,23 @@ export function createTrackingProxy<T extends object>(
 
     // Track has() checks for conditional property access (e.g., 'key' in obj)
     has(_obj, prop) {
-      if (typeof prop === 'symbol') return Reflect.has(target, prop)
-      // An index check on an array depends on the array's length. Keyed
-      // arrays track elements at identity paths, so the diff never fires
-      // their index paths.
-      if (Array.isArray(target) && isIndexProp(prop)) {
-        registry
-          .getOrCreate(joinPath(parentPath, 'length'), target.length)
-          .get()
-        return Reflect.has(target, prop)
-      }
-      const pathKey = getPathKey(prop as string)
-      const value = (target as Record<string, unknown>)[prop]
-      registry.getOrCreate(pathKey, value).get()
-      // Adding or removing a key that holds undefined leaves the value
-      // signal unchanged; only the key signal fires.
-      if (value === undefined) {
-        registry.getOrCreate(keysMetaPath(parentPath), KEYS_SEED).get()
-      }
+      if (typeof prop !== 'symbol') trackPresence(prop)
       return Reflect.has(target, prop)
     },
 
+    // Object.hasOwn, hasOwnProperty and descriptor reads. Object.keys and
+    // spread also call this once per key, right after ownKeys, which has
+    // already recorded the keys.
     getOwnPropertyDescriptor(_obj, prop) {
+      if (typeof prop !== 'symbol' && keysEpoch !== evaluation.epoch) {
+        if (Array.isArray(target) && !isRoot && isIndexProp(prop)) {
+          // The descriptor holds the element, and the diff never fires index
+          // paths of keyed arrays.
+          registry.getOrCreate(parentPath, target).get()
+        } else {
+          trackPresence(prop)
+        }
+      }
       return shellDescriptor(target, prop)
     },
 
