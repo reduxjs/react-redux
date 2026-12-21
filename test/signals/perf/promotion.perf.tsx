@@ -31,18 +31,12 @@ interface Arm {
 
 const GLOBAL_KEYS = [
   '__REACT_REDUX_SIGNALS_PROMOTE_AFTER__',
-  '__REACT_REDUX_SIGNALS_PROMOTE_CAP__',
   '__REACT_REDUX_SIGNALS_COARSE_ONLY__',
 ]
 
 const ALL_ARMS: Arm[] = [
   { name: 'stock', signals: false, globals: {} },
   { name: 'signals', signals: true, globals: {} },
-  {
-    name: 'cap10',
-    signals: true,
-    globals: { __REACT_REDUX_SIGNALS_PROMOTE_CAP__: 10 },
-  },
   {
     name: 'coarse',
     signals: true,

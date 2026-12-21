@@ -534,9 +534,7 @@ const useSignalSelectorImpl = <S, R>(
     // hook hit once and then unmounted (a screen switch) never pays for
     // tracking proxies and path signals. The count is checked before this
     // hit's re-run, so promotion always follows at least `promoteAfter`
-    // re-runs. If the policy sets `promoteCap`, at most that many hooks
-    // promote per dispatch; the rest stay coarse and try again on their
-    // next hit.
+    // re-runs.
     //
     // Before promoting, the selector runs once against read-only
     // inspectors. If it enumerates a keyed collection (an entity map, a
@@ -554,13 +552,8 @@ const useSignalSelectorImpl = <S, R>(
         promote(false)
         return
       }
-      const counted = !stayCoarse && unchangedHits >= promotion.promoteAfter
-      const ready =
-        counted && promotion.promotedThisDispatch < promotion.promoteCap
-      if (counters !== null) {
-        counters.coarseReruns++
-        if (counted && !ready) counters.promotionsCapped++
-      }
+      const ready = !stayCoarse && unchangedHits >= promotion.promoteAfter
+      if (counters !== null) counters.coarseReruns++
       const outcome = rerunCoarse(state as S & object)
       if (outcome === 'threw') return
       if (
@@ -572,7 +565,6 @@ const useSignalSelectorImpl = <S, R>(
         return
       }
       if (ready) {
-        promotion.promotedThisDispatch++
         promote(true)
       } else if (outcome === 'unchanged') {
         unchangedHits++

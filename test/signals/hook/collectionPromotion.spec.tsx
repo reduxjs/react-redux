@@ -12,9 +12,8 @@ import { noStabilityCheck } from '../helpers/env'
 import { createRegistryCapture } from '../helpers/react'
 
 const AFTER = '__REACT_REDUX_SIGNALS_PROMOTE_AFTER__'
-const CAP = '__REACT_REDUX_SIGNALS_PROMOTE_CAP__'
 const globals = globalThis as Record<string, unknown>
-const saved = { after: globals[AFTER], cap: globals[CAP] }
+const savedAfter = globals[AFTER]
 
 const restore = (key: string, value: unknown) => {
   if (value === undefined) delete globals[key]
@@ -55,8 +54,7 @@ const makeStore = () => {
 type AppState = ReturnType<ReturnType<typeof makeStore>['store']['getState']>
 
 afterEach(() => {
-  restore(AFTER, saved.after)
-  restore(CAP, saved.cap)
+  restore(AFTER, savedAfter)
   rtl.cleanup()
 })
 
@@ -71,7 +69,6 @@ function Watcher() {
 describe('promotion of hooks that enumerate a collection', () => {
   beforeEach(() => {
     globals[AFTER] = 1
-    delete globals[CAP]
   })
 
   function ItemCount({ onRender }: { onRender?: () => void }) {

@@ -98,7 +98,6 @@ export function SignalProvider<
         // snapshot. collect() returns a snapshot array — subscribers
         // unregister themselves from the index inside onCoarseHit.
         if (prev !== next) {
-          signalState.promotion.promotedThisDispatch = 0
           if (counters !== null) counters.dispatches++
           const hits = registry.segmentIndex.collect(prev, next)
           for (let i = 0; i < hits.length; i++) {

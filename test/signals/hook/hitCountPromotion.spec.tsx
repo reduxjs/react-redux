@@ -1,9 +1,8 @@
 /**
  * Hit-count promotion: a coarse hit re-runs the selector through a probe,
  * and the hook builds its deep tier only after `promoteAfter` earlier
- * hits left the result unchanged. If `promoteCap` is set, at most that
- * many hooks promote per dispatch (no cap by default). Both are set through benchmark-only globals read once per
- * <SignalProvider>.
+ * hits left the result unchanged. The count is set through a benchmark-only
+ * global read once per <SignalProvider>.
  */
 import { configureStore, createSlice } from '@reduxjs/toolkit'
 import * as rtl from '@testing-library/react'
@@ -14,14 +13,11 @@ import { noStabilityCheck } from '../helpers/env'
 import { createRegistryCapture } from '../helpers/react'
 
 const AFTER = '__REACT_REDUX_SIGNALS_PROMOTE_AFTER__'
-const CAP = '__REACT_REDUX_SIGNALS_PROMOTE_CAP__'
 const globals = globalThis as Record<string, unknown>
-const saved = { after: globals[AFTER], cap: globals[CAP] }
+const savedAfter = globals[AFTER]
 
-const setPolicy = (promoteAfter: number, promoteCap?: number) => {
+const setPolicy = (promoteAfter: number) => {
   globals[AFTER] = promoteAfter
-  if (promoteCap === undefined) delete globals[CAP]
-  else globals[CAP] = promoteCap
 }
 
 const makeStore = () => {
@@ -59,8 +55,7 @@ const restore = (key: string, value: unknown) => {
 }
 
 afterEach(() => {
-  restore(AFTER, saved.after)
-  restore(CAP, saved.cap)
+  restore(AFTER, savedAfter)
   rtl.cleanup()
 })
 
@@ -162,7 +157,6 @@ describe('hit-count promotion', () => {
 
   it('promotes every ready hook on the same dispatch by default', () => {
     restore(AFTER, undefined)
-    restore(CAP, undefined)
     const { store, bumpA } = makeStore()
     const { registry, Capture } = createRegistryCapture()
     const count = 25
@@ -194,99 +188,48 @@ describe('hit-count promotion', () => {
     expect(renders).toBe(count)
   })
 
-  it('promotes at most the capped number of hooks per dispatch', () => {
-    setPolicy(1, 1)
+  it('stops watching when a coarse hook unmounts', () => {
+    setPolicy(1)
     const { store, bumpA } = makeStore()
     const { registry, Capture } = createRegistryCapture()
-    const renders = [0, 0]
-    function Watcher({ index }: { index: number }) {
-      renders[index]++
-      const value = useSignalSelector(
-        (s: AppState) => s.a.value >= 0,
-        noStabilityCheck,
-      )
-      return <div>{String(value)}</div>
+    let selectorCalls = 0
+    const selectNonNegative = (s: AppState) => {
+      selectorCalls++
+      return s.a.value >= 0
     }
-    function Reader() {
-      const value = useSignalSelector(
-        (s: AppState) => s.a.value,
-        noStabilityCheck,
-      )
-      return <div data-testid="value">{value}</div>
-    }
-    const { getByTestId } = rtl.render(
-      <SignalProvider store={store}>
-        <Watcher index={0} />
-        <Watcher index={1} />
-        <Reader />
-        <Capture />
-      </SignalProvider>,
-    )
-    // Reader's result changes on every hit, so it never promotes and stays
-    // in the index throughout.
-    rtl.act(() => {
-      store.dispatch(bumpA())
-    })
-    expect(registry().segmentIndex.size()).toBe(3)
-
-    rtl.act(() => {
-      store.dispatch(bumpA())
-    })
-    expect(registry().segmentIndex.size()).toBe(2)
-
-    rtl.act(() => {
-      store.dispatch(bumpA())
-    })
-    expect(registry().segmentIndex.size()).toBe(1)
-    expect(renders).toEqual([1, 1])
-    expect(getByTestId('value').textContent).toBe('3')
-  })
-
-  it('cleans up a hook that unmounts while waiting behind the cap', () => {
-    setPolicy(1, 1)
-    const { store, bumpA } = makeStore()
-    const { registry, Capture } = createRegistryCapture()
     function Watcher() {
-      const value = useSignalSelector(
-        (s: AppState) => s.a.value >= 0,
-        noStabilityCheck,
-      )
+      const value = useSignalSelector(selectNonNegative, noStabilityCheck)
       return <div>{String(value)}</div>
     }
-    function App({ second }: { second: boolean }) {
+    function App({ show }: { show: boolean }) {
       return (
         <>
-          <Watcher />
-          {second && <Watcher />}
+          {show && <Watcher />}
           <Capture />
         </>
       )
     }
     const { rerender } = rtl.render(
       <SignalProvider store={store}>
-        <App second />
+        <App show />
       </SignalProvider>,
     )
     rtl.act(() => {
       store.dispatch(bumpA())
     })
-    rtl.act(() => {
-      store.dispatch(bumpA())
-    })
-    // One promoted, one waiting behind the cap.
     expect(registry().segmentIndex.size()).toBe(1)
 
     rerender(
       <SignalProvider store={store}>
-        <App second={false} />
+        <App show={false} />
       </SignalProvider>,
     )
     expect(registry().segmentIndex.size()).toBe(0)
-    expect(() =>
-      rtl.act(() => {
-        store.dispatch(bumpA())
-      }),
-    ).not.toThrow()
+    selectorCalls = 0
+    rtl.act(() => {
+      store.dispatch(bumpA())
+    })
+    expect(selectorCalls).toBe(0)
   })
 
   it('surfaces a selector error from a coarse hit and does not promote on it', () => {
