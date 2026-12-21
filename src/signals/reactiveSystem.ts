@@ -264,6 +264,22 @@ function setActiveSub(sub: ReactiveNode | undefined): ReactiveNode | undefined {
   return prevSub
 }
 
+/**
+ * Run `fn` with no active subscriber, so nothing it reads or creates is
+ * linked to the effect or computed that is currently running.
+ *
+ * @param fn - Runs once, immediately.
+ * @returns Nothing.
+ */
+export function untracked(fn: () => void): void {
+  const prevSub = setActiveSub(undefined)
+  try {
+    fn()
+  } finally {
+    activeSub = prevSub
+  }
+}
+
 export function startBatch(): void {
   ++batchDepth
 }

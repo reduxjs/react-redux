@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { createReactiveSystem } from 'alien-signals/system'
 import { alienEngine } from '../../../src/signals/engine'
+import { untracked } from '../../../src/signals/reactiveSystem'
 import type { SignalOwner } from '../../../src/signals/reactiveSystem'
 import type { ReactiveSignal } from '../../../src/signals/types'
 
@@ -217,6 +218,50 @@ describe('SignalEngine (alien-signals)', () => {
       expect(effect1Count).toBe(1) // not re-run
       expect(effect2Count).toBe(1) // not re-run
     })
+  })
+})
+
+describe('untracked', () => {
+  it('keeps an effect created inside a running effect independent of it', () => {
+    const outerSource = alienEngine.signal(0)
+    const innerSource = alienEngine.signal(0)
+    let innerRuns = 0
+    let stopInner: (() => void) | undefined
+    const stopOuter = alienEngine.effect(() => {
+      outerSource.get()
+      untracked(() => {
+        stopInner ??= alienEngine.effect(() => {
+          innerSource.get()
+          innerRuns++
+        })
+      })
+    })
+    expect(innerRuns).toBe(1)
+
+    outerSource.set(1)
+    innerSource.set(1)
+    expect(innerRuns).toBe(2)
+
+    stopOuter()
+    innerSource.set(2)
+    expect(innerRuns).toBe(3)
+    stopInner!()
+  })
+
+  it('does not subscribe the running effect to signals read inside', () => {
+    const tracked = alienEngine.signal(0)
+    const ignored = alienEngine.signal(0)
+    let runs = 0
+    const stop = alienEngine.effect(() => {
+      runs++
+      untracked(() => ignored.get())
+      tracked.get()
+    })
+    ignored.set(1)
+    expect(runs).toBe(1)
+    tracked.set(1)
+    expect(runs).toBe(2)
+    stop()
   })
 })
 

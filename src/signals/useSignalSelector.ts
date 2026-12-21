@@ -22,7 +22,7 @@ import {
   finalizeDependencies,
 } from './trackingProxy'
 import { getProxyPath } from './proxyIdentity'
-import { computed, effect, signal } from './reactiveSystem'
+import { computed, effect, signal, untracked } from './reactiveSystem'
 import { untrackResult } from './untrack'
 import { isPlainObject } from './objects'
 import { createPromotionPolicy } from './promotionPolicy'
@@ -410,7 +410,7 @@ const useSignalSelectorImpl = <S, R>(
           // can retry and surface or dissolve the error.
           isFirst = false
           if (!suppressNotify) {
-            notifyReact?.()
+            notifyFromEffect()
           }
           return
         }
@@ -434,9 +434,16 @@ const useSignalSelectorImpl = <S, R>(
         }
 
         if (adoptSafely(newValue)) {
-          notifyReact?.()
+          notifyFromEffect()
         }
       })
+    }
+
+    // A legacy root renders synchronously here, and hooks that subscribe
+    // during that render must not become children of the running effect: it
+    // would dispose them on its next run.
+    const notifyFromEffect = (): void => {
+      if (notifyReact !== null) untracked(notifyReact)
     }
 
     // Run the selector once through the probe proxy: seeds currentResult
