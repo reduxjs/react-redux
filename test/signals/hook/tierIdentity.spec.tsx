@@ -9,9 +9,9 @@ import {
 } from '@reduxjs/toolkit'
 import { createSelector } from 'reselect'
 import {
-  SignalProvider,
-  unwrap,
-  useSignalSelector,
+  unstable_SignalProvider as SignalProvider,
+  unstable_unwrap as unwrap,
+  unstable_useSignalSelector as useSignalSelector,
 } from '../../../src/signals/index'
 import { promoteToDeepTier } from '../helpers/react'
 import { TOUCH, withTouch } from '../helpers/state'

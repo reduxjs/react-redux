@@ -25,17 +25,17 @@ export {
   throwNotSupportedError as connect,
   throwNotSupportedError as legacy_connect,
   throwNotSupportedError as createDispatchHook,
-  throwNotSupportedError as createSliceTrackedSelectorHook,
+  throwNotSupportedError as unstable_createSliceTrackedSelectorHook,
   throwNotSupportedError as createSelectorHook,
   throwNotSupportedError as createStoreHook,
   throwNotSupportedError as useDispatch,
-  throwNotSupportedError as useSliceTrackedSelector,
+  throwNotSupportedError as unstable_useSliceTrackedSelector,
   throwNotSupportedError as useSelector,
   throwNotSupportedError as useStore,
-  throwNotSupportedError as SignalProvider,
-  throwNotSupportedError as createSignalSelectorHook,
-  throwNotSupportedError as unwrap,
-  throwNotSupportedError as useSignalSelector,
+  throwNotSupportedError as unstable_SignalProvider,
+  throwNotSupportedError as unstable_createSignalSelectorHook,
+  throwNotSupportedError as unstable_unwrap,
+  throwNotSupportedError as unstable_useSignalSelector,
 }
 export const ReactReduxContext = {} as any
 export { default as shallowEqual } from './utils/shallowEqual'

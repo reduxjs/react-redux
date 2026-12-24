@@ -1,5 +1,5 @@
 import type { Action, Store, UnknownAction } from 'redux'
-import { SignalProvider } from '../../src/signals'
+import { unstable_SignalProvider as SignalProvider } from '../../src/signals'
 
 type FooAction = Action<'foo'>
 

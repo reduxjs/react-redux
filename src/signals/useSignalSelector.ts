@@ -68,16 +68,16 @@ const useSignalSelectorImpl = <S, R>(
 
   if (process.env.NODE_ENV !== 'production') {
     if (!selector) {
-      throw new Error(`You must pass a selector to useSignalSelector`)
+      throw new Error(`You must pass a selector to unstable_useSignalSelector`)
     }
     if (typeof selector !== 'function') {
       throw new Error(
-        `You must pass a function as a selector to useSignalSelector`,
+        `You must pass a function as a selector to unstable_useSignalSelector`,
       )
     }
     if (typeof equalityFn !== 'function') {
       throw new Error(
-        `You must pass a function as an equality function to useSignalSelector`,
+        `You must pass a function as an equality function to unstable_useSignalSelector`,
       )
     }
   }
@@ -350,7 +350,7 @@ const useSignalSelectorImpl = <S, R>(
           console.warn(
             'Selector ' +
               (currentSelector.name || 'unknown') +
-              ' returned the root state when called. With useSignalSelector this component will NEVER re-render, because signal dependencies are only created for the specific paths a selector reads — and this selector read none.' +
+              ' returned the root state when called. With unstable_useSignalSelector this component will NEVER re-render, because signal dependencies are only created for the specific paths a selector reads — and this selector read none.' +
               '\nSelect the smallest values your component needs instead of the entire state object.',
             { stack },
           )
@@ -905,6 +905,8 @@ const useSignalSelectorImpl = <S, R>(
  * helper for creating a pre-typed version:
  *
  * ```ts
+ * import { unstable_useSignalSelector as useSignalSelector } from 'react-redux'
+ *
  * export const useAppSignalSelector = useSignalSelector.withTypes<RootState>()
  * ```
  */

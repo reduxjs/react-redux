@@ -28,11 +28,11 @@ export function SignalProvider<
     // The React Server Components build of React has no effect hooks
     if (typeof useIsomorphicLayoutEffect !== 'function') {
       throw new Error(
-        'The React Redux `<SignalProvider>` component requires React hooks ' +
+        'The React Redux `unstable_SignalProvider` component requires React hooks ' +
           'that are not available in a React Server Component. This usually ' +
-          'means you are rendering `<SignalProvider>` in a Server Component. ' +
+          'means you are rendering `unstable_SignalProvider` in a Server Component. ' +
           'Add the `"use client"` directive to the top of the file that ' +
-          'renders `<SignalProvider>` (or a parent that ends up rendering it) ' +
+          'renders `unstable_SignalProvider` (or a parent that ends up rendering it) ' +
           'so it is treated as a Client Component. See ' +
           'https://react.dev/reference/rsc/use-client for more information.',
       )

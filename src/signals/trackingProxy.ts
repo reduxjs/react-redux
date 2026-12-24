@@ -39,7 +39,7 @@ function warnRepeatedRead(registry: PathSignalRegistry, pathKey: string) {
   if (warned.has(pathKey)) return
   warned.add(pathKey)
   console.warn(
-    `[react-redux] useSignalSelector: a selector read '${pathKey}' ` +
+    `[react-redux] unstable_useSignalSelector: a selector read '${pathKey}' ` +
       `${REPEATED_READ_WARN_THRESHOLD}+ times in a single evaluation. ` +
       'Reads through the tracked state proxy cost more than plain property ' +
       'reads — hoist the value into a local before looping.',

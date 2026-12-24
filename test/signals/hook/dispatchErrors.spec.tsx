@@ -8,7 +8,10 @@ import * as rtl from '@testing-library/react'
 import * as React from 'react'
 import { legacy_createStore as createStore } from 'redux'
 import { Provider, useSelector } from '../../../src/index'
-import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
+import {
+  unstable_SignalProvider as SignalProvider,
+  unstable_useSignalSelector as useSignalSelector,
+} from '../../../src/signals/index'
 import { ErrorBoundary } from '../helpers/react'
 
 const AFTER = '__REACT_REDUX_SIGNALS_PROMOTE_AFTER__'

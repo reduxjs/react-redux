@@ -283,7 +283,7 @@ describe('useSignalSelector outside a SignalProvider', () => {
           </Provider>,
         ),
       ).toThrow(
-        'useSignalSelector must be used within a <SignalProvider>, not a regular <Provider>',
+        'unstable_useSignalSelector must be used within an unstable_SignalProvider, not a regular Provider',
       )
     } finally {
       spy.mockRestore()

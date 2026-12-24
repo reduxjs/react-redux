@@ -2,7 +2,11 @@ import { flushSync } from 'react-dom'
 import type { Root as ReactRoot } from 'react-dom/client'
 import { createRoot } from 'react-dom/client'
 import { bench, describe } from 'vitest'
-import { Provider, useSliceTrackedSelector, useSelector } from '../src/index'
+import {
+  Provider,
+  unstable_useSliceTrackedSelector as useSliceTrackedSelector,
+  useSelector,
+} from '../src/index'
 import type { UseSelector } from '../src/index'
 import type { Root } from './helpers'
 import { ITEMS, keyName, makeDriver, makeRoot, makeStore } from './helpers'

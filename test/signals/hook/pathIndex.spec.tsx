@@ -10,7 +10,10 @@ import { configureStore, createSlice } from '@reduxjs/toolkit'
 import type { PayloadAction } from '@reduxjs/toolkit'
 import * as rtl from '@testing-library/react'
 import React from 'react'
-import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
+import {
+  unstable_SignalProvider as SignalProvider,
+  unstable_useSignalSelector as useSignalSelector,
+} from '../../../src/signals/index'
 import { noStabilityCheck } from '../helpers/env'
 
 const FLAG = '__REACT_REDUX_SIGNALS_COARSE_ONLY__'
