@@ -618,6 +618,39 @@ describe('React', () => {
           spy.mockRestore()
         })
 
+        it('surfaces an error thrown by the equality function after a dispatch', () => {
+          const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+          // Defined outside the component, so both keep the same identity
+          // when React retries the render.
+          const selectCount = (s: NormalStateType) => s.count
+          const throwsOnChange = (a: number, b: number) => {
+            if (a !== b) {
+              throw new Error('Panic!')
+            }
+            return true
+          }
+
+          const Comp = () => {
+            const count = useNormalSelector(selectCount, throwsOnChange)
+            return <div>{count}</div>
+          }
+
+          rtl.render(
+            <ProviderMock store={normalStore}>
+              <Comp />
+            </ProviderMock>,
+          )
+
+          expect(() => {
+            rtl.act(() => {
+              normalStore.dispatch({ type: '' })
+            })
+          }).toThrow(/Panic!/)
+
+          spy.mockRestore()
+        })
+
         it('allows dealing with stale props by putting a specific connected component above the hooks component', () => {
           const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
