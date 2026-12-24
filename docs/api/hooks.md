@@ -64,13 +64,23 @@ Returns the Redux store instance itself. Rarely needed - prefer `useSelector` fo
 
 **[Full `useStore` API reference →](./useStore.md)**
 
+### `useSliceTrackedSelector()`
+
+_added in v9.4.0, experimental_
+
+A variant of `useSelector` that tracks which top-level state keys the selector reads, and only re-runs the selector when one of those keys changes. Exported as `unstable_useSliceTrackedSelector`.
+
+**[Full `useSliceTrackedSelector` API reference →](./useSliceTrackedSelector.md)**
+
 ### `useSignalSelector()`
 
-_added in v9.4.0_
+_added in v9.4.0, experimental_
 
-A fine-grained variant of `useSelector` that automatically tracks which parts of the state the selector reads, and only re-runs the selector when those parts change. Requires wrapping the app in [`<SignalProvider>`](./SignalProvider.md) instead of `<Provider>`.
+A fine-grained variant of `useSelector` that automatically tracks which parts of the state the selector reads, and only re-runs the selector when those parts change. Requires wrapping the app in [`<SignalProvider>`](./SignalProvider.md) instead of `<Provider>`. Exported as `unstable_useSignalSelector`.
 
 **[Full `useSignalSelector` API reference →](./useSignalSelector.md)**
+
+See [Choosing a Selector Hook](../using-react-redux/choosing-a-selector-hook.md) for when to use each selector hook.
 
 ## Custom context
 

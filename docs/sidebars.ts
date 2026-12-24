@@ -45,7 +45,10 @@ const sidebars = {
       type: 'category',
       label: 'Using React Redux',
       collapsed: false,
-      items: ['using-react-redux/accessing-store'],
+      items: [
+        'using-react-redux/accessing-store',
+        'using-react-redux/choosing-a-selector-hook',
+      ],
     },
     {
       type: 'category',
@@ -66,6 +69,7 @@ const sidebars = {
             'api/useSelector',
             'api/useDispatch',
             'api/useStore',
+            'api/useSliceTrackedSelector',
             'api/useSignalSelector',
           ],
         },
