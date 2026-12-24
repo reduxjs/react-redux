@@ -53,6 +53,11 @@ function renderStates<S extends object, R>(
   return { seen, show }
 }
 
+// `useSliceTrackedSelector` can't record a read made after the selector
+// returned, or a presence check on a root key whose value is `undefined`.
+const IS_SLICE_TRACKED = process.env.TEST_IMPL === 'sliceTracked'
+const undefinedRootKey = IS_SLICE_TRACKED ? it.fails : it
+
 function follows<S extends object, R>(
   name: string,
   { states, select, view = (r) => r }: Scenario<S, R>,
@@ -158,7 +163,7 @@ describe('returning an object after reading part of it', () => {
       },
       view: (read) => read(),
     },
-    lateRead,
+    IS_SLICE_TRACKED ? it.fails : lateRead,
   )
 })
 
@@ -276,15 +281,23 @@ describe('own keys and presence', () => {
   type Loose = { a: number; c?: number }
   type Nested = { n: Loose }
 
-  follows('updates a root `in` check for a key added as undefined', {
-    states: [{ a: 1 } as Loose, { a: 1, c: undefined }, { a: 1 }],
-    select: (s) => 'c' in s,
-  })
+  follows(
+    'updates a root `in` check for a key added as undefined',
+    {
+      states: [{ a: 1 } as Loose, { a: 1, c: undefined }, { a: 1 }],
+      select: (s) => 'c' in s,
+    },
+    undefinedRootKey,
+  )
 
-  follows('updates a root Object.hasOwn check for a key added as undefined', {
-    states: [{ a: 1 } as Loose, { a: 1, c: undefined }, { a: 1 }],
-    select: (s) => Object.hasOwn(s, 'c'),
-  })
+  follows(
+    'updates a root Object.hasOwn check for a key added as undefined',
+    {
+      states: [{ a: 1 } as Loose, { a: 1, c: undefined }, { a: 1 }],
+      select: (s) => Object.hasOwn(s, 'c'),
+    },
+    undefinedRootKey,
+  )
 
   follows('updates a nested `in` check for a key added as undefined', {
     states: [

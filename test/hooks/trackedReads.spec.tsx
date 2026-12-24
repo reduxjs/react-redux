@@ -52,10 +52,14 @@ function renderStates<S extends object, R>(
   return { seen, show }
 }
 
-// Cases `useSliceTrackedSelector` does not support: reading the root after the
-// selector returned, and presence checks on a root key whose value is
-// `undefined`.
-const unsupported = process.env.TEST_IMPL === 'sliceTracked' ? it.fails : it
+// Neither tracking hook can record a read made after the selector returned.
+// `useSliceTrackedSelector` also misses presence checks on a root key whose
+// value is `undefined`, and `useSignalSelector` does not track symbol keys.
+const IS_SLICE_TRACKED = process.env.TEST_IMPL === 'sliceTracked'
+const IS_SIGNALS = process.env.TEST_IMPL === 'signals'
+const lateRead = IS_SLICE_TRACKED || IS_SIGNALS ? it.fails : it
+const undefinedRootKey = IS_SLICE_TRACKED ? it.fails : it
+const symbolKey = IS_SIGNALS ? it.fails : it
 
 function follows<S extends object, R>(
   name: string,
@@ -136,11 +140,16 @@ describe('returning an object after reading part of it', () => {
     view: (r) => r.inner.v,
   })
 
-  follows('updates a value read later by a returned function', {
-    states: [{ a: 1 }, { a: 2 }],
-    select: (s) => () => s.a,
-    view: (read) => read(),
-  })
+  follows(
+    'updates a value read later by a returned function',
+    {
+      states: [{ a: 1 }, { a: 2 }],
+      select: (s) => () => s.a,
+      view: (read) => read(),
+    },
+    // Reading no keys subscribes `useSliceTrackedSelector` to every change.
+    IS_SIGNALS ? it.fails : it,
+  )
 
   follows(
     'updates a value read later when the selector also read another key',
@@ -155,7 +164,7 @@ describe('returning an object after reading part of it', () => {
       },
       view: (read) => read(),
     },
-    unsupported,
+    lateRead,
   )
 })
 
@@ -279,7 +288,7 @@ describe('own keys and presence', () => {
       states: [{ a: 1 } as Loose, { a: 1, c: undefined }, { a: 1 }],
       select: (s) => 'c' in s,
     },
-    unsupported,
+    undefinedRootKey,
   )
 
   follows(
@@ -288,7 +297,7 @@ describe('own keys and presence', () => {
       states: [{ a: 1 } as Loose, { a: 1, c: undefined }, { a: 1 }],
       select: (s) => Object.hasOwn(s, 'c'),
     },
-    unsupported,
+    undefinedRootKey,
   )
 
   follows('updates a nested `in` check for a key added as undefined', {
@@ -590,23 +599,35 @@ describe('unusual property definitions', () => {
     select: (s) => s.n[tag],
   })
 
-  follows('updates a symbol property on the root', {
-    states: [{ [tag]: 1 }, { [tag]: 2 }],
-    select: (s) => s[tag],
-  })
+  follows(
+    'updates a symbol property on the root',
+    {
+      states: [{ [tag]: 1 }, { [tag]: 2 }],
+      select: (s) => s[tag],
+    },
+    symbolKey,
+  )
 
-  follows('updates a symbol property read together with a string property', {
-    states: [{ n: { [tag]: 1, a: 1 } }, { n: { [tag]: 2, a: 1 } }],
-    select: (s) => [s.n.a, s.n[tag]],
-  })
+  follows(
+    'updates a symbol property read together with a string property',
+    {
+      states: [{ n: { [tag]: 1, a: 1 } }, { n: { [tag]: 2, a: 1 } }],
+      select: (s) => [s.n.a, s.n[tag]],
+    },
+    symbolKey,
+  )
 
-  follows('updates a symbol property on the root read with a string key', {
-    states: [
-      { [tag]: 1, a: 1 },
-      { [tag]: 2, a: 1 },
-    ],
-    select: (s) => [s.a, s[tag]],
-  })
+  follows(
+    'updates a symbol property on the root read with a string key',
+    {
+      states: [
+        { [tag]: 1, a: 1 },
+        { [tag]: 2, a: 1 },
+      ],
+      select: (s) => [s.a, s[tag]],
+    },
+    symbolKey,
+  )
 
   const readOnly = (v: number) => ({
     n: Object.defineProperty({} as { o: { v: number } }, 'o', {

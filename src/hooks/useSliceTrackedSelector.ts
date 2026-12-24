@@ -166,12 +166,14 @@ function createTrackedSnapshot<TState, Selected>(
     const previous: Selected = hasMemo
       ? memoizedSelection
       : (cache.value as Selected)
-    memoizedState = state
     if ((hasMemo || cache.hasValue) && equalityFn(previous, selection)) {
       memoizedSelection = previous
     } else {
       memoizedSelection = selection
     }
+    // Set after `equalityFn` runs. If it throws, React's retry has to
+    // compare again instead of returning the previous selection.
+    memoizedState = state
     hasMemo = true
     cache.hasValue = true
     cache.value = memoizedSelection
