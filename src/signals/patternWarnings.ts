@@ -102,10 +102,10 @@ function warnSharedEnumeration(selector: AnySelector, path: string): void {
       (selector.name || 'unknown') +
       ' loops over `state.' +
       path +
-      '` in more than one component. With useSignalSelector, every component running this selector re-runs it whenever anything in `state.' +
+      '` in more than one component. With unstable_useSignalSelector, every component running this selector re-runs it whenever anything in `state.' +
       path +
       '` changes.' +
-      '\nDerive the per-item values once with a memoized selector over the whole collection (for example, a lookup table by id from createSelector), and read the one entry each component needs in its own useSignalSelector call: https://react-redux.js.org/api/useSignalSelector#enumerating-collections',
+      '\nDerive the per-item values once with a memoized selector over the whole collection (for example, a lookup table by id from createSelector), and read the one entry each component needs in its own unstable_useSignalSelector call: https://react-redux.js.org/api/useSignalSelector#enumerating-collections',
     { stack },
   )
 }

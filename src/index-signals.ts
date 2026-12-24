@@ -21,9 +21,9 @@
 export * from './index'
 
 export {
-  SignalProvider as Provider,
-  useSignalSelector as useSelector,
-  createSignalSelectorHook as createSelectorHook,
+  unstable_SignalProvider as Provider,
+  unstable_useSignalSelector as useSelector,
+  unstable_createSignalSelectorHook as createSelectorHook,
 } from './signals'
 
 export type { SignalProviderProps as ProviderProps } from './signals'

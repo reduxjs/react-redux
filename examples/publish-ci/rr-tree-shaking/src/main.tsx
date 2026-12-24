@@ -3,8 +3,9 @@ import { Provider, connect, useDispatch, useSelector } from 'react-redux'
 import { createStore } from 'redux'
 
 // A stock React-Redux app: Provider, hooks, and connect, all from the main
-// entry point. It never touches SignalProvider or useSignalSelector, so a
-// correct build must not contain any of the signals implementation.
+// entry point. It never touches unstable_SignalProvider or
+// unstable_useSignalSelector, so a correct build must not contain any of the
+// signals implementation.
 
 interface State {
   count: number

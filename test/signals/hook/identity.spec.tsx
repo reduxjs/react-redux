@@ -10,9 +10,9 @@ import {
   type UnknownAction,
 } from '@reduxjs/toolkit'
 import {
-  SignalProvider,
-  unwrap,
-  useSignalSelector,
+  unstable_SignalProvider as SignalProvider,
+  unstable_unwrap as unwrap,
+  unstable_useSignalSelector as useSignalSelector,
 } from '../../../src/signals/index'
 import shallowEqual from '../../../src/utils/shallowEqual'
 import type { EqualityFn } from '../../../src/types'

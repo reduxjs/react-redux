@@ -17,7 +17,10 @@
 import { configureStore, createSlice } from '@reduxjs/toolkit'
 import * as rtl from '@testing-library/react'
 import React from 'react'
-import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
+import {
+  unstable_SignalProvider as SignalProvider,
+  unstable_useSignalSelector as useSignalSelector,
+} from '../../../src/signals/index'
 import { createCounterSlice } from '../helpers/stores'
 
 const makeStore = () => {
@@ -191,7 +194,7 @@ describe('dev-mode argument validation', () => {
 
   it('throws if no selector is passed', () => {
     expect(() => renderWith(() => (useSignalSelector as any)())).toThrow(
-      /You must pass a selector to useSignalSelector/,
+      /You must pass a selector to unstable_useSignalSelector/,
     )
   })
 

@@ -133,7 +133,7 @@ export function shellDescriptor(
  * unwrapping both sides allows correct identity checks:
  *
  * ```ts
- * import { unwrap } from 'react-redux/signals'
+ * import { unstable_unwrap as unwrap } from 'react-redux'
  *
  * const selector = (state) => {
  *   const current = unwrap(state.current)

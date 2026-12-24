@@ -2,7 +2,8 @@
 // of the react-redux + redux portion of the output. React itself is external.
 //
 //   stock    - Provider + useSelector + useDispatch + connect
-//   signals  - SignalProvider + useSignalSelector + useDispatch + connect
+//   signals  - unstable_SignalProvider + unstable_useSignalSelector +
+//              useDispatch + connect
 //   alias    - same source as `stock`, with 'react-redux' aliased to
 //              'react-redux/signals'
 //
@@ -17,7 +18,7 @@ import react from '@vitejs/plugin-react'
 const here = path.resolve(import.meta.dirname, '..')
 
 const installed = await import('react-redux')
-if (!('useSignalSelector' in installed)) {
+if (!('unstable_useSignalSelector' in installed)) {
   console.error(
     'The installed react-redux has no signals exports. Install a build from the signals branch first:\n' +
       '  pnpm remove react-redux && pnpm add ./package.tgz',
@@ -29,7 +30,7 @@ const stockSource = await readFile(path.join(here, 'src/main.tsx'), 'utf8')
 const signalsSource = stockSource
   .replace(
     'Provider, connect, useDispatch, useSelector',
-    'SignalProvider, connect, useDispatch, useSignalSelector',
+    'unstable_SignalProvider as SignalProvider, connect, useDispatch, unstable_useSignalSelector as useSignalSelector',
   )
   .replaceAll('useSelector(', 'useSignalSelector(')
   .replaceAll('<Provider ', '<SignalProvider ')

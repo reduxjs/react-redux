@@ -6,7 +6,10 @@
 import * as rtl from '@testing-library/react'
 import * as React from 'react'
 import { legacy_createStore as createStore } from 'redux'
-import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
+import {
+  unstable_SignalProvider as SignalProvider,
+  unstable_useSignalSelector as useSignalSelector,
+} from '../../../src/signals/index'
 
 type State = { count: number; other: number }
 const reducer = (

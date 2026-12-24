@@ -10,10 +10,10 @@ import shallowEqual from './utils/shallowEqual'
 import Provider from './components/Provider'
 import { defaultNoopBatch } from './utils/batch'
 import {
-  SignalProvider,
-  createSignalSelectorHook,
-  useSignalSelector,
-  unwrap,
+  unstable_SignalProvider,
+  unstable_createSignalSelectorHook,
+  unstable_unwrap,
+  unstable_useSignalSelector,
 } from './signals'
 export type { SignalProviderProps, UseSignalSelector } from './signals'
 
@@ -43,8 +43,8 @@ export { createSelectorHook, useSelector } from './hooks/useSelector'
 export type { UseSelector } from './hooks/useSelector'
 
 export {
-  createSliceTrackedSelectorHook,
-  useSliceTrackedSelector,
+  createSliceTrackedSelectorHook as unstable_createSliceTrackedSelectorHook,
+  useSliceTrackedSelector as unstable_useSliceTrackedSelector,
 } from './hooks/useSliceTrackedSelector'
 
 export { createStoreHook, useStore } from './hooks/useStore'
@@ -66,8 +66,8 @@ export {
   connect,
   legacy_connect,
   shallowEqual,
-  SignalProvider,
-  createSignalSelectorHook,
-  unwrap,
-  useSignalSelector,
+  unstable_SignalProvider,
+  unstable_createSignalSelectorHook,
+  unstable_unwrap,
+  unstable_useSignalSelector,
 }

@@ -40,14 +40,14 @@ export function createSignalContextHook(
 
     if (!contextValue) {
       throw new Error(
-        'useSignalSelector must be used within a <SignalProvider>',
+        'unstable_useSignalSelector must be used within an unstable_SignalProvider',
       )
     }
 
     // Verify this is actually a signal context (has registry)
     if (!('registry' in contextValue)) {
       throw new Error(
-        'useSignalSelector must be used within a <SignalProvider>, not a regular <Provider>',
+        'unstable_useSignalSelector must be used within an unstable_SignalProvider, not a regular Provider',
       )
     }
 
