@@ -37,7 +37,7 @@ const builds = [
 // build did not include react-redux at all and the forbidden check proves
 // nothing. Webpack's output is minified, so its marker is a string.
 const required = {
-  vite: ['useSyncExternalStoreWithSelector', 'ReactReduxContext'],
+  vite: ['createSnapshotFunctions', 'ReactReduxContext'],
   webpack: ['react-redux-context'],
 }
 

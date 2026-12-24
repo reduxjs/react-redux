@@ -76,99 +76,118 @@ function deferred() {
   return { promise, resolve }
 }
 
+// Missing from React 18 and its types.
+const { use, Activity } = React as unknown as {
+  use?: (promise: Promise<void>) => void
+  Activity?: React.ComponentType<{
+    mode: 'visible' | 'hidden'
+    children: React.ReactNode
+  }>
+}
+
+// React 18 suspends on a thrown promise.
+function suspendOn(promise: Promise<void>) {
+  if (use === undefined) throw promise
+  use(promise)
+}
+
 afterEach(() => {
   rtl.cleanup()
   vi.restoreAllMocks()
 })
 
-describe('hiding and revealing with Activity', () => {
-  const content = <ShowA />
-  const setup = (
-    Wrapper: React.ComponentType<{ children: React.ReactNode }>,
-  ) => {
-    const store = makeStore()
-    const ui = (mode: 'visible' | 'hidden') => (
-      <Wrapper>
-        <Provider store={store}>
-          <ShowB />
-          <React.Activity mode={mode}>{content}</React.Activity>
-        </Provider>
-      </Wrapper>
-    )
-    const { rerender } = rtl.render(ui('visible'))
-    const mode = (m: 'visible' | 'hidden') => rerender(ui(m))
-    return { store, mode }
-  }
-
-  for (const [label, Wrapper] of [
-    ['without StrictMode', React.Fragment],
-    ['with StrictMode', React.StrictMode],
-  ] as const) {
-    it(`shows an update made while hidden, ${label}`, () => {
-      const { store, mode } = setup(Wrapper)
-      mode('hidden')
-      actSet(store, { a: 1 })
-      mode('visible')
-      expect(text('a')).toBe('1')
-      actSet(store, { a: 2 })
-      expect(text('a')).toBe('2')
-    })
-
-    it(`shows a value that returned to the first one while hidden, ${label}`, () => {
-      const { store, mode } = setup(Wrapper)
-      actSet(store, { a: 1 })
-      expect(text('a')).toBe('1')
-      mode('hidden')
-      actSet(store, { a: 0 })
-      mode('visible')
-      expect(text('a')).toBe('0')
-    })
-
-    it(`shows updates after several hidden periods, ${label}`, () => {
-      const { store, mode } = setup(Wrapper)
-      for (let a = 1; a < 8; a += 2) {
-        actSet(store, { a })
-        mode('hidden')
-        actSet(store, { b: a })
-        actSet(store, { a: a + 1 })
-        mode('visible')
-        expect(text('a')).toBe(String(a + 1))
-      }
-    })
-  }
-
-  it('shows an update dispatched in the same batch as the reveal', () => {
-    const store = makeStore()
-    let setMode: (m: 'visible' | 'hidden') => void = () => {}
-    const Panel = () => {
-      const [mode, update] = React.useState<'visible' | 'hidden'>('visible')
-      setMode = update
-      return <React.Activity mode={mode}>{content}</React.Activity>
+describe.skipIf(Activity === undefined)(
+  'hiding and revealing with Activity',
+  () => {
+    const Hideable = Activity!
+    const content = <ShowA />
+    const setup = (
+      Wrapper: React.ComponentType<{ children: React.ReactNode }>,
+    ) => {
+      const store = makeStore()
+      const ui = (mode: 'visible' | 'hidden') => (
+        <Wrapper>
+          <Provider store={store}>
+            <ShowB />
+            <Hideable mode={mode}>{content}</Hideable>
+          </Provider>
+        </Wrapper>
+      )
+      const { rerender } = rtl.render(ui('visible'))
+      const mode = (m: 'visible' | 'hidden') => rerender(ui(m))
+      return { store, mode }
     }
-    rtl.render(
-      <Provider store={store}>
-        <Panel />
-      </Provider>,
-    )
-    rtl.act(() => {
-      setMode('hidden')
-      set(store, { a: 1 })
+
+    for (const [label, Wrapper] of [
+      ['without StrictMode', React.Fragment],
+      ['with StrictMode', React.StrictMode],
+    ] as const) {
+      it(`shows an update made while hidden, ${label}`, () => {
+        const { store, mode } = setup(Wrapper)
+        mode('hidden')
+        actSet(store, { a: 1 })
+        mode('visible')
+        expect(text('a')).toBe('1')
+        actSet(store, { a: 2 })
+        expect(text('a')).toBe('2')
+      })
+
+      it(`shows a value that returned to the first one while hidden, ${label}`, () => {
+        const { store, mode } = setup(Wrapper)
+        actSet(store, { a: 1 })
+        expect(text('a')).toBe('1')
+        mode('hidden')
+        actSet(store, { a: 0 })
+        mode('visible')
+        expect(text('a')).toBe('0')
+      })
+
+      it(`shows updates after several hidden periods, ${label}`, () => {
+        const { store, mode } = setup(Wrapper)
+        for (let a = 1; a < 8; a += 2) {
+          actSet(store, { a })
+          mode('hidden')
+          actSet(store, { b: a })
+          actSet(store, { a: a + 1 })
+          mode('visible')
+          expect(text('a')).toBe(String(a + 1))
+        }
+      })
+    }
+
+    it('shows an update dispatched in the same batch as the reveal', () => {
+      const store = makeStore()
+      let setMode: (m: 'visible' | 'hidden') => void = () => {}
+      const Panel = () => {
+        const [mode, update] = React.useState<'visible' | 'hidden'>('visible')
+        setMode = update
+        return <Hideable mode={mode}>{content}</Hideable>
+      }
+      rtl.render(
+        <Provider store={store}>
+          <Panel />
+        </Provider>,
+      )
+      rtl.act(() => {
+        setMode('hidden')
+        set(store, { a: 1 })
+      })
+      rtl.act(() => {
+        set(store, { a: 0 })
+        setMode('visible')
+      })
+      expect(text('a')).toBe('0')
+      rtl.act(() => {
+        setMode('hidden')
+      })
+      rtl.act(() => {
+        setMode('visible')
+        set(store, { a: 4 })
+      })
+      expect(text('a')).toBe('4')
     })
-    rtl.act(() => {
-      set(store, { a: 0 })
-      setMode('visible')
-    })
-    expect(text('a')).toBe('0')
-    rtl.act(() => {
-      setMode('hidden')
-    })
-    rtl.act(() => {
-      setMode('visible')
-      set(store, { a: 4 })
-    })
-    expect(text('a')).toBe('4')
-  })
-})
+  },
+)
 
 describe('changing the selector', () => {
   it('never renders the previous selector result after a prop change', () => {
@@ -265,7 +284,7 @@ describe('transitions and Suspense', () => {
     let setKey: (key: 'a' | 'b') => void = () => {}
     const Show = ({ k }: { k: 'a' | 'b' }) => {
       const v = useSelector((s: State) => s[k])
-      if (k === 'b' && !ready) React.use(gate.promise)
+      if (k === 'b' && !ready) suspendOn(gate.promise)
       return (
         <div data-testid="v">
           {k}:{v}
@@ -327,7 +346,7 @@ describe('transitions and Suspense', () => {
     let setId: (id: string) => void = () => {}
     const Show = ({ id }: { id: string }) => {
       const v = useSelector((s: State) => s.items[id].v)
-      if (id === 'y') React.use(never)
+      if (id === 'y') suspendOn(never)
       return <div data-testid="v">{v}</div>
     }
     const App = () => {
@@ -362,7 +381,7 @@ describe('transitions and Suspense', () => {
         equalityFn: (x, y) => x[0] === y[0],
         devModeChecks: { stabilityCheck: 'never' },
       })
-      if (k === 'b') React.use(never)
+      if (k === 'b') suspendOn(never)
       React.useLayoutEffect(() => {
         seen.push(pair)
       }, [pair])
@@ -503,6 +522,8 @@ describe('hydration', () => {
     const container = document.createElement('div')
     document.body.appendChild(container)
     container.innerHTML = renderToString(ui(makeStore({ a: 1 })))
+    // React 18 warns about useLayoutEffect in server rendering.
+    errors.mockClear()
     rendered.length = 0
 
     const store = makeStore({ a: 2 })
@@ -523,7 +544,7 @@ describe('hydration', () => {
     let blocked = false
     const Lazy = () => {
       const a = useSelector((s: State) => s.a)
-      if (blocked) React.use(gate.promise)
+      if (blocked) suspendOn(gate.promise)
       return <div data-testid="lazy">{a}</div>
     }
     const Writer = ({ store }: { store: TestStore }) => {
@@ -544,6 +565,8 @@ describe('hydration', () => {
     const container = document.createElement('div')
     document.body.appendChild(container)
     container.innerHTML = renderToString(ui(makeStore({ a: 1 })))
+    // React 18 warns about useLayoutEffect in server rendering.
+    errors.mockClear()
     blocked = true
     const store = makeStore({ a: 1 })
     await rtl.act(async () => {
