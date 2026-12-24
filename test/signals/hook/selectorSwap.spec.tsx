@@ -28,7 +28,7 @@ import {
 import * as rtl from '@testing-library/react'
 import React, { useCallback, useState } from 'react'
 import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
-import { ErrorBoundary } from '../helpers/react'
+import { createRegistryCapture, ErrorBoundary } from '../helpers/react'
 
 interface Item {
   id: number
@@ -345,4 +345,51 @@ describe('swapping in a selector that throws', () => {
     expect(getByTestId('boundary').textContent).toMatch(/name/)
     spy.mockRestore()
   })
+})
+
+describe('swapping in a new equality function', () => {
+  it.each([
+    ['coarse', 0],
+    ['deep', 2],
+  ])(
+    '%s tier: shows a change the previous function hid',
+    (tier, unchangedHits) => {
+      const { store, actions } = makeStore()
+      const selectFirstName = (s: AppState) => s.items.list[0].name
+      const alwaysEqual = () => true
+      const refEqual = (a: string, b: string) => a === b
+      const { Capture, registry } = createRegistryCapture()
+
+      function Watcher({ equal }: { equal: typeof refEqual }) {
+        const name = useSignalSelector(selectFirstName, equal)
+        return <div data-testid="name">{name}</div>
+      }
+      const ui = (equal: typeof refEqual) => (
+        <SignalProvider store={store}>
+          <Capture />
+          <Watcher equal={equal} />
+        </SignalProvider>
+      )
+      const { getByTestId, rerender } = rtl.render(ui(alwaysEqual))
+      for (let i = 0; i < unchangedHits; i++) {
+        rtl.act(() => {
+          store.dispatch(actions.renameSecond(`second ${i}`))
+        })
+      }
+      expect(registry().size() > 0).toBe(tier === 'deep')
+
+      rtl.act(() => {
+        store.dispatch(actions.renameFirst('hidden'))
+      })
+      expect(getByTestId('name').textContent).toBe('one')
+
+      rerender(ui(refEqual))
+      expect(getByTestId('name').textContent).toBe('hidden')
+
+      rtl.act(() => {
+        store.dispatch(actions.renameFirst('next'))
+      })
+      expect(getByTestId('name').textContent).toBe('next')
+    },
+  )
 })

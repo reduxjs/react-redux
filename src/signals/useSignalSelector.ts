@@ -869,6 +869,7 @@ const useSignalSelectorImpl = <S, R>(
         nextChecks: Partial<DevModeChecks>,
         nextContext: SignalContextValue<S>,
       ) {
+        const equalChanged = equal !== nextEqual
         equal = nextEqual
         checks = nextChecks
         context = nextContext
@@ -877,6 +878,10 @@ const useSignalSelectorImpl = <S, R>(
           // including a store update in a layout effect before subscription.
           this.getSnapshot = snapshotGetterFor(next)
           setSelector(next)
+        } else if (equalChanged) {
+          // The previous function may have hidden a change that this one
+          // reports, so getSnapshot has to select and compare again.
+          lastSnapshotState = null
         }
       },
     }
