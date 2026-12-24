@@ -52,7 +52,9 @@
     "test": "vitest --run --typecheck",
     "test:signals": "cross-env TEST_IMPL=signals vitest --run",
     "test:both": "pnpm test && pnpm test:signals",
+    "test:sliceTracked": "cross-env TEST_IMPL=sliceTracked vitest --run",
     "test:watch": "vitest --watch",
+    "bench": "cross-env NODE_ENV=production vitest bench --run",
     "type-tests": "tsc --noEmit -p tsconfig.test.json"
   },
   "peerDependencies": {

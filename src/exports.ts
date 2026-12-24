@@ -42,6 +42,11 @@ export type { UseDispatch } from './hooks/useDispatch'
 export { createSelectorHook, useSelector } from './hooks/useSelector'
 export type { UseSelector } from './hooks/useSelector'
 
+export {
+  createSliceTrackedSelectorHook,
+  useSliceTrackedSelector,
+} from './hooks/useSliceTrackedSelector'
+
 export { createStoreHook, useStore } from './hooks/useStore'
 export type { UseStore } from './hooks/useStore'
 

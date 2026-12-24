@@ -742,7 +742,7 @@ describe('React', () => {
             // unsubscribing, and tearing down thousands of JSDOM nodes
             // would swamp it.
             function SubscribedChild() {
-              useSelector((s: number) => s)
+              useSelector((s: { n: number }) => s.n)
               return null
             }
             function PlainChild() {

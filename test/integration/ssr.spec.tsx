@@ -146,10 +146,12 @@ describe('New v8 serverState behavior', () => {
   it.for([null, undefined] as const)(
     'falls back to the store state when serverState is %s',
     (serverState) => {
-      const store = createStore((state: unknown = 'client') => state)
+      const store = createStore((state = { value: 'client' }) => state)
 
       function Value() {
-        return <span>{String(useSelector((state: unknown) => state))}</span>
+        return (
+          <span>{useSelector((state: { value: string }) => state.value)}</span>
+        )
       }
 
       const markup = renderToString(

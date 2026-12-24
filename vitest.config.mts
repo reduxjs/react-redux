@@ -1,5 +1,16 @@
 import { configDefaults, defineConfig } from 'vitest/config'
 
+// Which implementation the shared spec files run against. Each entry presents
+// its implementation under the stock public names, so one spec file validates
+// all of them without being copied.
+const implEntries: Record<string, string> = {
+  signals: 'test/entries/signals.ts',
+  sliceTracked: 'test/entries/sliceTracked.ts',
+}
+
+const implEntry =
+  implEntries[process.env.TEST_IMPL ?? ''] ?? 'test/entries/stock.ts'
+
 export default defineConfig({
   test: {
     environment: 'jsdom',
@@ -19,19 +30,9 @@ export default defineConfig({
       },
     },
     alias: {
-      // Which implementation the shared spec files run against.
-      // TEST_DIST=1     -> the built package
-      // TEST_IMPL=signals -> useSignalSelector / SignalProvider
-      // default         -> stock hooks
-      // The signal and stock entries live in test/entries and present
-      // their implementation under the stock public names, so one spec
-      // file validates both without being copied.
+      // TEST_DIST=1 runs the built package instead of a source entry.
       'react-redux': new URL(
-        process.env.TEST_DIST
-          ? 'node_modules/react-redux'
-          : process.env.TEST_IMPL === 'signals'
-            ? 'test/entries/signals.ts'
-            : 'test/entries/stock.ts',
+        process.env.TEST_DIST ? 'node_modules/react-redux' : implEntry,
         import.meta.url,
       ).pathname,
       // this mapping is disabled as we want `dist` imports in the tests only to be used for "type-only" imports which don't play a role for jest
