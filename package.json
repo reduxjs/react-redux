@@ -45,6 +45,7 @@
     "lint:fix": "oxlint src test --fix",
     "prepack": "pnpm build",
     "test": "vitest --run --typecheck",
+    "test:sliceTracked": "cross-env TEST_IMPL=sliceTracked vitest --run",
     "test:watch": "vitest --watch",
     "type-tests": "tsc --noEmit -p tsconfig.test.json"
   },
