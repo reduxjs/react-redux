@@ -12,7 +12,7 @@ description: 'Usage > Choosing a Selector Hook: when to use useSelector, useSlic
 
 **Use [`useSelector`](../api/useSelector.md) by default.** It is stable, works with any state, and is fast enough for most apps.
 
-React Redux also has two experimental hooks that take the same arguments as `useSelector`, but skip running selectors when the state they read has not changed. Consider them only if profiling shows that running selectors takes a noticeable part of each dispatch.
+React Redux also has two experimental hooks that take the same arguments as `useSelector`, but skip running selectors when the state they read has not changed. Consider them if profiling shows that running selectors takes a noticeable part of each dispatch.
 
 :::caution Experimental
 
@@ -36,7 +36,7 @@ All three hooks decide whether to re-render the same way: by comparing the selec
 
 ### `useSelector`
 
-Use it unless you have measured a problem. It is also the better choice when most updates change state that most components read, because then there is little to skip.
+Use it for most apps. It is also the better choice when most updates change state that most components read, because then there is little to skip.
 
 ### `useSliceTrackedSelector`
 
@@ -60,4 +60,4 @@ It is a poor fit when:
 
 ## Using more than one
 
-All three hooks work together under `<SignalProvider>`, and `useSelector` and `useSliceTrackedSelector` work together under `<Provider>`. You can switch a few components with many instances and leave the rest alone. Measure a production build before and after the change.
+All three hooks work together under `<SignalProvider>`, and `useSelector` and `useSliceTrackedSelector` work together under `<Provider>`. You can switch a few components with many instances and leave the rest alone.

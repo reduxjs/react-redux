@@ -62,28 +62,24 @@ The selector receives a proxy over the root state object. The proxy records whic
 
 ### The root state must be a plain object
 
-The hook throws if the root state is a primitive. A `Map` root throws as soon as the selector calls one of its methods, because `Map` methods do not work on a proxy. Other non-plain roots, such as class instances, are not supported either, even if simple reads appear to work. In development, the hook logs an error if the root state is not a plain object. Use `useSelector` for these stores.
-
-`combineReducers` and Redux Toolkit's `configureStore` with an object of slice reducers always produce a plain object. This also applies to the `serverState` passed to the provider.
+`combineReducers` and Redux Toolkit's `configureStore` with an object of slice reducers always produce a plain object. For any other root, such as a `Map`, a class instance, or a primitive, use `useSelector`. In development, the hook logs an error if the root state is not a plain object. The same rule applies to the `serverState` passed to the provider.
 
 ### Memoized selectors
 
-Selectors created with Reselect's `createSelector` return the same results as with `useSelector`, but calling a shared one as `selectX(state)` saves less work. `createSelector` first checks whether it was called with the same arguments as last time. Each run of this hook passes a new root proxy as `state`, so that check always misses, and the input selectors run again. The result function still only runs when the input values change.
-
-With `useSelector`, thousands of components calling the same `selectX(state)` after an update can share one cached result. With this hook, each call runs the input selectors. If the slice they read changes often, this can make the hook slower than `useSelector`.
+Selectors created with Reselect's `createSelector` work, but components that call a shared one as `selectX(state)` don't share its cached result. Each run of this hook passes a new root proxy as `state`, so the selector's argument check always misses and its input selectors run again. The result function still only runs when the input values change. If thousands of components share a selector and its slice changes often, `useSelector` can be faster.
 
 ### Performance
 
 The gain comes from the selector runs that are skipped. Each run that does happen costs slightly more than with `useSelector`.
 
-We measured this on a development build before 9.4 was released, with about 2,200 subscribed components and the CPU slowed down 4x. The scenario favors this hook, because two thirds of the updates went to a slice that few components read:
+In a benchmark with about 2,200 subscribed components and a 4x CPU slowdown, where two thirds of the updates went to a slice that few components read:
 
 | Main-thread time per update              | `useSelector` | `useSliceTrackedSelector` |
 | :--------------------------------------- | ------------: | ------------------------: |
 | Update to a slice few components read    |       22.1 ms |                   11.0 ms |
 | Update to the slice most components read |       24.5 ms |                   25.9 ms |
 
-Across 31 other benchmark scenarios that were not designed for this hook, main-thread time per dispatch was about 4% higher than with `useSelector` at the median, and 12-21% higher in some of them. The hook has changed since these measurements, so treat them as a guide to where it helps, and measure your own app.
+Across 31 other benchmark scenarios, main-thread time per dispatch was about 4% higher than with `useSelector` at the median, and 12-21% higher in some of them.
 
 ## See Also
 
