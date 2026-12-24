@@ -4,6 +4,7 @@ import type { ReactReduxContextValue } from '../components/Context'
 import { ReactReduxContext } from '../components/Context'
 import type { PathSignalRegistry } from './pathSignalRegistry'
 import type { PromotionPolicy } from './promotionPolicy'
+import type { StateLog } from './stateLog'
 
 export interface SignalContextValue<
   SS = any,
@@ -12,6 +13,8 @@ export interface SignalContextValue<
   registry: PathSignalRegistry
   /** When coarse-tier hooks build their deep tier. One per store. */
   promotion?: PromotionPolicy
+  /** Reads made ahead of the next notification. One per store. */
+  stateLog?: StateLog
 }
 
 export { ReactReduxContext }

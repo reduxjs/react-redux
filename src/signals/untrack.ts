@@ -5,6 +5,23 @@ import { getProbeTarget, getProxyTarget } from './proxyIdentity'
 // to keep depending on the state objects it embeds.
 const strippedProxies = new WeakMap<object, object[]>()
 
+// Swap a proxy for its raw target. A getter or read-only property is
+// redefined as the raw value if it can be; one that is also
+// non-configurable keeps its proxy, like a frozen container.
+function replaceProperty(container: object, key: string, value: unknown): void {
+  const descriptor = Object.getOwnPropertyDescriptor(container, key)!
+  if (descriptor.writable) {
+    ;(container as Record<string, unknown>)[key] = value
+  } else if (descriptor.configurable) {
+    Object.defineProperty(container, key, {
+      value,
+      writable: true,
+      enumerable: descriptor.enumerable,
+      configurable: true,
+    })
+  }
+}
+
 function recordStripped(container: object, proxy: object): void {
   const list = strippedProxies.get(container)
   if (list) list.push(proxy)
@@ -120,7 +137,7 @@ function untrackRecursive<R>(
     const v = record[k]
     const u = untrackRecursive(v, seen, onProxy)
     if (u !== v) {
-      record[k] = u
+      replaceProperty(record, k, u)
       recordStripped(record, v as object)
     }
   }

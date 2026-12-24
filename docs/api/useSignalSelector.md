@@ -188,11 +188,15 @@ Every comparison above gives the same answer in both tracking forms (see [How it
 
 **Proxies never escape the selector.** The hook unwraps the selector's return value before handing it to React, so your components, effects, equality functions, and dispatched actions always see plain Redux state. `console.log` of a selector result shows plain data. For the same reason, avoid _storing_ a state object read during one selector run in an external variable for use later - the same rule as holding onto an Immer draft. Use `unwrap()` first if you need to do this.
 
-The one exception is a container the selector freezes itself. If the selector returns `Object.freeze({ user: state.user })`, the hook cannot replace the proxy inside the frozen object, so the component receives a proxy. Return an unfrozen object, or `unwrap()` the values before freezing.
+The one exception is a value the selector makes impossible to replace. If the selector returns `Object.freeze({ user: state.user })`, or an object with a `user` property that is both read-only and non-configurable, the hook cannot replace the proxy inside it, so the component receives a proxy. Return an unfrozen object, or `unwrap()` the values first. A getter on a returned object is replaced by the value it returned.
+
+The root `state` argument must not be kept either. If a selector returns a function that reads `state` later (`(state) => () => state.count`), those reads happen after tracking has ended, and the component may not update when `count` changes. Read the values in the selector and close over them instead.
 
 Comparing a state object against an outside reference with `unwrap()` depends on the selector's other reads. If the selector also reads a field of that object (`state.user.name`), it depends on that field rather than on the object's identity, so replacing `user` with a new object whose `name` is unchanged does not re-run it, and the comparison result goes stale. See the caution in [`unwrap`](./unwrap.md). Compare identities against outside references in the component instead.
 
 Reflection on nested state objects inside a selector (`Object.keys`, spreading, `for...in`, `Object.getOwnPropertyDescriptor`) behaves as on raw state, with one exception: `Object.isFrozen`, `Object.isSealed`, and `Object.isExtensible` report on the proxy, not the state object, so `Object.isFrozen(state.user)` returns `false` even when the store freezes its state. Use `Object.isFrozen(unwrap(state.user))` to check the real object.
+
+Symbol keys in state are not tracked.
 
 ##### Memoized (Reselect) selectors
 

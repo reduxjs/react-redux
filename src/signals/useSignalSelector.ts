@@ -28,6 +28,7 @@ import { isPlainObject } from './objects'
 import { createPromotionPolicy } from './promotionPolicy'
 import { counters } from './counters'
 import { noteCommittedHook } from './patternWarnings'
+import { noteRead } from './stateLog'
 
 const refEquality: EqualityFn<any> = Object.is
 
@@ -139,12 +140,43 @@ const useSignalSelectorImpl = <S, R>(
     let lastServerState: unknown = null
     let serverResult: R
     const promotion = reduxContext.promotion ?? DEFAULT_PROMOTION
+    const log = reduxContext.stateLog
+    // The last state this hook ran its selector against ahead of the
+    // Provider's notification.
+    let earlyState: unknown = null
+
+    // React can render a new selector and never commit it (a suspended or
+    // abandoned transition), while tracking follows the last rendered one.
+    // From a selector change until React is seen reading the new selector's
+    // snapshot getter, the hook is checked on every store change.
+    let checkingCommit = false
     // Coarse hits whose re-run left the result unchanged, counted over the
     // whole mount: a changed result in between does not reset it.
     let totalUnchangedHits = 0
     // The selector enumerated a keyed collection when the hook was ready to
     // promote, so it stays in the coarse tier for this mount.
     let stayCoarse = false
+
+    const recheck = (): void => {
+      if (earlyState !== store.getState()) lastSnapshotState = null
+      earlyState = null
+      notifyReact?.()
+    }
+
+    // Hooks that aren't subscribed are checked by React when they
+    // subscribe.
+    const noteStateRead = (state: unknown): void => {
+      if (log === undefined || notifyReact === null) return
+      if (state === log.notified && log.early.length === 0) return
+      earlyState = state
+      noteRead(log, state, recheck)
+    }
+
+    const checkCommit = (): void => {
+      if (notifyReact === null) return
+      checkingCommit = true
+      notifyReact()
+    }
 
     // Adopt a freshly computed value unless the user's equality function
     // says it matches the current one. Keeping the PREVIOUS reference for
@@ -210,6 +242,7 @@ const useSignalSelectorImpl = <S, R>(
 
     const setSelector = (nextSelector: (state: S) => R): void => {
       currentSelector = nextSelector
+      if (notifyReact !== null) log?.commitPending.add(checkCommit)
 
       if (built) {
         // Recompute in place: this runs during render, and getSnapshot
@@ -271,8 +304,13 @@ const useSignalSelectorImpl = <S, R>(
         // Re-running the selector against the same proxy registers the
         // same dependencies (idempotent) and returns proxy-consistent
         // values, so === / shallowEqual comparisons behave correctly.
-        const toCompare = currentSelector(proxy)
-        if (!equal(selected, toCompare)) {
+        const isRoot = (selected as unknown) === proxy
+        const second = currentSelector(proxy)
+        // The user's equality function only ever sees raw state. Stripping
+        // a container here still lets the caller depend on what it held.
+        const first = untrackResult(selected)
+        const toCompare = untrackResult(second)
+        if (!(isRoot && second === selected) && !equal(first, toCompare)) {
           let stack: string | undefined = undefined
           try {
             throw new Error()
@@ -288,7 +326,12 @@ const useSignalSelectorImpl = <S, R>(
             // ran against — the warning is user-facing and a tracking
             // proxy in the console would register phantom dependencies
             // for anything the user expanded in devtools.
-            { state: rawState, selected, selected2: toCompare, stack },
+            {
+              state: rawState,
+              selected: first,
+              selected2: toCompare,
+              stack,
+            },
           )
         }
       }
@@ -336,6 +379,7 @@ const useSignalSelectorImpl = <S, R>(
       try {
         const state = store.getState() as S & object
         lastSnapshotState = state
+        noteStateRead(state)
         if (counters !== null) counters.trackedEvals++
 
         const leafTracker = createLeafTracker()
@@ -442,6 +486,7 @@ const useSignalSelectorImpl = <S, R>(
     // Returns whether the selected value changed.
     const probe = (state: S & object): boolean => {
       if (counters !== null) counters.probeEvals++
+      noteStateRead(state)
       const { value, record } = runProbe(
         state,
         (proxy, record) => {
@@ -595,10 +640,10 @@ const useSignalSelectorImpl = <S, R>(
     // so the selector sees the same values and identities as in the
     // tiers (a scan callback gets the shared element proxy, not the raw
     // element).
-    const runUnregistered = (state: unknown): R =>
+    const runUnregistered = (state: unknown, select = currentSelector): R =>
       isPlainObject(state)
-        ? runProbe(state, (proxy) => untrackResult(currentSelector(proxy as S)))
-        : untrackResult(currentSelector(state as S))
+        ? runProbe(state, (proxy) => untrackResult(select(proxy as S)))
+        : untrackResult(select(state as S))
 
     // --- Mount seeding ---
     // Probe the selector's coarse footprint and seed the initial value.
@@ -662,12 +707,44 @@ const useSignalSelectorImpl = <S, R>(
       const state = store.getState()
       if (state !== lastSnapshotState || adoptFailed) {
         if (counters !== null) counters.rawEvals++
+        noteStateRead(state)
         adopt(runUnregistered(state))
         // Set only on success, so that React's retry after a throw runs the
         // selector again instead of returning the previous value.
         lastSnapshotState = state
       }
       return currentResult
+    }
+
+    // One getter per selector. React keeps the one it committed, so a store
+    // change reads the selector on screen even if another was rendered since.
+    // That selector runs untracked, as in stock useSelector.
+    const snapshotGetterFor = (select: (state: S) => R) => {
+      let value: R
+      let valueState: unknown = null
+      return (): R => {
+        // Cleared first: a legacy root can render inside this notification.
+        const confirming = checkingCommit
+        checkingCommit = false
+        if (select === currentSelector) {
+          if (confirming) {
+            log?.commitPending.delete(checkCommit)
+            // Tracking covers this selector and has handled the change.
+            return currentResult
+          }
+          value = getSnapshot()
+          valueState = lastSnapshotState
+          return value
+        }
+        const state = store.getState()
+        if (state !== valueState) {
+          if (counters !== null) counters.rawEvals++
+          const next = runUnregistered(state, select)
+          if (!equal(value, next)) value = next
+          valueState = state
+        }
+        return value
+      }
     }
 
     return {
@@ -678,6 +755,7 @@ const useSignalSelectorImpl = <S, R>(
         // (StrictMode, <Activity>). Checked before the effect is attached,
         // because evaluating the selector updates lastSnapshotState.
         const missedDispatch = built && store.getState() !== lastSnapshotState
+        noteStateRead(store.getState())
 
         if (!built) {
           // A dispatch may have landed between render (probe) and
@@ -742,6 +820,8 @@ const useSignalSelectorImpl = <S, R>(
 
         return () => {
           notifyReact = null
+          log?.commitPending.delete(checkCommit)
+          log?.earlyReaders.delete(recheck)
           if (counters !== null) counters.hooksUnmounted++
           if (
             process.env.NODE_ENV !== 'production' &&
@@ -761,7 +841,7 @@ const useSignalSelectorImpl = <S, R>(
         }
       },
 
-      getSnapshot,
+      getSnapshot: snapshotGetterFor(selector),
 
       // Hydration snapshot. `<SignalProvider serverState>` records the
       // state the server rendered against; the client store may already
@@ -795,7 +875,7 @@ const useSignalSelectorImpl = <S, R>(
         if (currentSelector !== next) {
           // React rechecks after commit when the snapshot getter changes,
           // including a store update in a layout effect before subscription.
-          this.getSnapshot = () => getSnapshot()
+          this.getSnapshot = snapshotGetterFor(next)
           setSelector(next)
         }
       },

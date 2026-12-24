@@ -12,6 +12,8 @@ import { reconcileState } from './diff'
 import { alienEngine } from './engine'
 import { counters } from './counters'
 import { readPromotionPolicy } from './promotionPolicy'
+import { createStateLog } from './stateLog'
+import type { CoarseSub } from './segmentIndex'
 
 export interface SignalProviderProps<
   A extends Action<string> = UnknownAction,
@@ -41,13 +43,13 @@ export function SignalProvider<
 
   // The signal graph and the diff baseline are keyed to the store:
   // swapping the `store` prop starts over with a fresh registry, the
-  // same way stock Provider rebuilds its Subscription. `prevState` is
-  // mutable — onStateChange advances it after each diff, and the
+  // same way stock Provider rebuilds its Subscription. `log.notified` is
+  // mutable — onStateChange advances it on each notification, and the
   // subscribe effect compares it to catch a dispatch before subscribing.
   const signalState = React.useMemo(
     () => ({
       registry: createPathSignalRegistry(alienEngine),
-      prevState: store.getState() as S,
+      log: createStateLog(store.getState()),
       promotion: readPromotionPolicy(),
     }),
     [store],
@@ -64,6 +66,7 @@ export function SignalProvider<
       getServerState: serverState != null ? () => serverState : undefined,
       registry,
       promotion: signalState.promotion,
+      stateLog: signalState.log,
     }
 
     if (process.env.NODE_ENV === 'production') {
@@ -83,25 +86,58 @@ export function SignalProvider<
   // + signal diff on each dispatch
   useIsomorphicLayoutEffect(() => {
     const { subscription } = contextValue
+    const { log } = signalState
     // Notification order: hooks in the deep tier during the diff, then
     // coarse-tier hooks, then nested subscribers (useSelector, connect).
     const onStateChange = () => {
-      const prev = signalState.prevState
+      const prev = log.notified
       const next = store.getState()
-      signalState.prevState = next
+      const { early } = log
+      const earlyReaders = early.length > 0 ? [...log.earlyReaders] : null
+      log.notified = next
+      if (earlyReaders !== null) {
+        log.early = []
+        log.earlyReaders.clear()
+      }
       try {
-        reconcileState(prev, next, registry, alienEngine)
+        // Signals and footprints can come from an early state, so each one
+        // is a step of the diff. Every step is its own batch: a signal that
+        // changes and changes back within one batch wakes nothing.
+        const steps = earlyReaders !== null ? [...early, next] : [next]
+        let from = prev
+        for (const to of steps) {
+          reconcileState(from, to, registry, alienEngine)
+          from = to
+        }
 
         // Coarse tier: wake deferred subscribers whose read paths changed.
         // Runs before notifyNestedSubs so a promoted hook's
         // deep graph and current result are ready when React reads its
         // snapshot. collect() returns a snapshot array — subscribers
         // unregister themselves from the index inside onCoarseHit.
-        if (prev !== next) {
+        if (prev !== next || earlyReaders !== null) {
           if (counters !== null) counters.dispatches++
-          const hits = registry.segmentIndex.collect(prev, next)
-          for (let i = 0; i < hits.length; i++) {
-            hits[i].onCoarseHit()
+          let hits: Iterable<CoarseSub>
+          if (earlyReaders === null) {
+            hits = registry.segmentIndex.collect(prev, next)
+          } else {
+            const merged = new Set<CoarseSub>()
+            from = prev
+            for (const to of steps) {
+              for (const sub of registry.segmentIndex.collect(from, to)) {
+                merged.add(sub)
+              }
+              from = to
+            }
+            hits = merged
+          }
+          for (const sub of hits) sub.onCoarseHit()
+
+          if (earlyReaders !== null) {
+            for (const recheck of earlyReaders) recheck()
+          }
+          if (log.commitPending.size > 0) {
+            for (const check of Array.from(log.commitPending)) check()
           }
         }
       } finally {
@@ -111,12 +147,12 @@ export function SignalProvider<
     subscription.onStateChange = onStateChange
     subscription.trySubscribe()
 
-    // A dispatch between render and this effect: prevState is still the
+    // A dispatch between render and this effect: log.notified is still the
     // render-time state, because onStateChange wasn't attached yet. Run the
     // full handler so the diff baseline advances along with the signals;
     // notifying alone would leave signals seeded from the newer state
     // diffed against the older baseline on the next dispatch.
-    if (signalState.prevState !== store.getState()) {
+    if (log.notified !== store.getState() || log.early.length > 0) {
       onStateChange()
     }
     return () => {
