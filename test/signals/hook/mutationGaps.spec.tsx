@@ -7,6 +7,14 @@ import { useSignalSelector } from '../../../src/signals/useSignalSelector'
 import { promoteOnFirstHit } from '../helpers/env'
 import { replaceReducer } from '../helpers/react'
 
+// Missing from React 18 and its types.
+const { Activity } = React as unknown as {
+  Activity?: React.ComponentType<{
+    mode: 'visible' | 'hidden'
+    children: React.ReactNode
+  }>
+}
+
 describe('state objects embedded in a memoized result', () => {
   promoteOnFirstHit()
 
@@ -75,8 +83,9 @@ describe('selector swaps', () => {
     expect(seen).toBe(2)
   })
 
-  describe('while unsubscribed', () => {
+  describe.skipIf(Activity === undefined)('while unsubscribed', () => {
     promoteOnFirstHit()
+    const Hideable = Activity!
 
     it('returns the new selector result inside a hidden Activity', () => {
       const store = createStore(replaceReducer, { a: 1, b: 10 })
@@ -89,9 +98,9 @@ describe('selector swaps', () => {
       }
       const ui = (useB: boolean, mode: 'visible' | 'hidden') => (
         <SignalProvider store={store}>
-          <React.Activity mode={mode}>
+          <Hideable mode={mode}>
             <Comp useB={useB} />
-          </React.Activity>
+          </Hideable>
         </SignalProvider>
       )
       const view = rtl.render(ui(false, 'visible'))
