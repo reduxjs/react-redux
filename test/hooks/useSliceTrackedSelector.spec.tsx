@@ -110,6 +110,70 @@ describe('useSliceTrackedSelector', () => {
     expect(container.textContent).toBe('0:3')
   })
 
+  describe('when a change is undone before its notification', () => {
+    let notify: () => void
+
+    beforeEach(() => {
+      const listeners = new Set<() => void>()
+      store = createStore(reducer)
+      store.subscribe = (listener) => {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      }
+      notify = () => rtl.act(() => listeners.forEach((listener) => listener()))
+    })
+
+    const ShowA = () => <p>{useAppSelector((s) => s.a)}</p>
+    const ShowB = () => <i>{useAppSelector((s) => s.b)}</i>
+    const ui = (children: ReactNode) => (
+      <Provider store={store}>{children}</Provider>
+    )
+
+    it('corrects a component that rendered the change', () => {
+      const { container, rerender } = rtl.render(ui(<ShowA />))
+      set({ a: 1 })
+      rerender(ui(<ShowA />))
+      expect(container.textContent).toBe('1')
+
+      set({ a: 0 })
+      notify()
+      expect(container.textContent).toBe('0')
+    })
+
+    it('corrects a component that mounted with the change', () => {
+      const { container, rerender } = rtl.render(ui(<ShowB />))
+      set({ a: 1 })
+      rerender(
+        ui(
+          <>
+            <ShowB />
+            <ShowA />
+          </>,
+        ),
+      )
+      expect(container.textContent).toBe('01')
+
+      set({ a: 0 })
+      notify()
+      expect(container.textContent).toBe('00')
+    })
+
+    it('goes back to skipping unread keys after that notification', () => {
+      const { runs, tracked } = trackRuns((s) => s.a)
+      const Tracked = () => <p>{useAppSelector(tracked)}</p>
+      const { rerender } = rtl.render(ui(<Tracked />))
+      set({ a: 1 })
+      rerender(ui(<Tracked />))
+      set({ a: 0 })
+      notify()
+
+      const before = runs.count
+      set({ b: 1 })
+      notify()
+      expect(runs.count).toBe(before)
+    })
+  })
+
   it('tracks keys read through `in` and property descriptors', () => {
     const { runs, tracked } = trackRuns(
       (s) => `${'c' in s}:${Object.getOwnPropertyDescriptor(s, 'a')?.value}`,

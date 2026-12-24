@@ -9,6 +9,11 @@ export type StateRecord = Record<PropertyKey, unknown>
 
 export interface RootKeyHandle {
   setKeys: (keys: TrackedKeys) => void
+  /**
+   * Reports a state the selector ran against. If the index has not been
+   * notified of that state yet, the next notification always calls back.
+   */
+  noteRun: (state: unknown) => void
   disconnect: () => void
 }
 

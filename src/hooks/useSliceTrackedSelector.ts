@@ -162,6 +162,7 @@ function createTrackedSnapshot<TState, Selected>(
       return memoizedSelection
     }
     const selection = runTracked(snapshot, selector, state)
+    tracking.handle?.noteRun(state)
     const previous: Selected = hasMemo
       ? memoizedSelection
       : (cache.value as Selected)

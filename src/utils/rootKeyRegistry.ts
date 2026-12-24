@@ -42,6 +42,12 @@ function createKeyRegistry(
   const byKey = new Map<PropertyKey, Set<Entry>>()
   const all = new Set<Entry>()
   const entries = new Set<Entry>()
+  // Entries that ran against a state newer than `lastState`. A notification
+  // can arrive after React rendered the change (RTK's autoBatchEnhancer, an
+  // earlier listener that renders synchronously). If the change is undone by
+  // then, comparing the two notified states finds no difference, although the
+  // undone value is on screen.
+  const early = new Set<Entry>()
   let epoch = 0
   let lastState: StateRecord = {}
   let unsubscribe: (() => void) | undefined
@@ -69,20 +75,23 @@ function createKeyRegistry(
     const prev = lastState
     const next: StateRecord = store.getState()
     lastState = next
-    if (prev === next) return
+    if (prev === next && early.size === 0) return
     const stamp = ++epoch
     const woken: Entry[] = []
-    byKey.forEach((set, key) => {
-      if (prev[key] !== next[key]) {
-        set.forEach((entry) => {
-          if (entry.epoch !== stamp) {
-            entry.epoch = stamp
-            woken.push(entry)
-          }
-        })
+    const wake = (entry: Entry) => {
+      if (entry.epoch !== stamp) {
+        entry.epoch = stamp
+        woken.push(entry)
       }
-    })
-    all.forEach((entry) => woken.push(entry))
+    }
+    if (prev !== next) {
+      byKey.forEach((set, key) => {
+        if (prev[key] !== next[key]) set.forEach(wake)
+      })
+      all.forEach(wake)
+    }
+    early.forEach(wake)
+    early.clear()
     for (const entry of woken) {
       if (entry.active) entry.callback()
     }
@@ -100,7 +109,13 @@ function createKeyRegistry(
         lastState = store.getState()
         unsubscribe = subscription.addNestedSub(onStateChange)
       }
+      const noteRun = (state: unknown) => {
+        if (state !== lastState && entry.active) early.add(entry)
+      }
+      // The selector may have run before this entry existed.
+      noteRun(store.getState())
       return {
+        noteRun,
         setKeys(nextKeys) {
           if (entry.active) place(entry, false)
           entry.keys = nextKeys
@@ -110,6 +125,7 @@ function createKeyRegistry(
           if (!entry.active) return
           entry.active = false
           entries.delete(entry)
+          early.delete(entry)
           place(entry, false)
           if (entries.size === 0 && unsubscribe) {
             unsubscribe()
