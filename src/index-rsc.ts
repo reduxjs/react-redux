@@ -19,6 +19,10 @@ const throwNotSupportedError = ((
   )
 }) as any
 
+// Apps call `useSelector.withTypes()` at module level, so importing that module
+// on the server must not throw. Calling the resulting hook still does.
+throwNotSupportedError.withTypes = () => throwNotSupportedError
+
 export {
   throwNotSupportedError as Provider,
   throwNotSupportedError as batch,
