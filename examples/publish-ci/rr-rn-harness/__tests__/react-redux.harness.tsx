@@ -6,7 +6,7 @@ import { configureStore, type Store } from '@reduxjs/toolkit'
 import { createApi } from '@reduxjs/toolkit/query/react'
 import * as main from 'react-redux'
 import * as signals from 'react-redux/signals'
-import { add, inc, makeStore, remove, toggle, type RootState } from './store'
+import { add, inc, makeStore, remove, toggle, type RootState } from '../store'
 
 type UseSel = <T>(selector: (state: RootState) => T) => T
 type Prov = ComponentType<{ store: Store; children: ReactNode }>
