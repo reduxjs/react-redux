@@ -1,0 +1,6 @@
+/node_modules
+/dist
+/dist-webpack
+*.tgz
+*.tsbuildinfo
+/.size

@@ -118,7 +118,7 @@ const refEquality: EqualityFn<any> = (a, b) => a === b
 
 const EMPTY_OPTIONS: UseSelectorOptions<any> = {}
 
-function useDevModeCheckedSelector<TState, Selected>(
+export function useDevModeCheckedSelector<TState, Selected>(
   selector: (state: TState) => Selected,
   equalityFn: EqualityFn<Selected>,
   equalityFnOrOptions: EqualityFn<Selected> | UseSelectorOptions<Selected>,

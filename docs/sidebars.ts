@@ -14,6 +14,7 @@ type SidebarItem =
       label: string
       collapsed?: boolean
       collapsible?: boolean
+      link?: { type: 'doc'; id: string }
       items: SidebarItem[]
     }
 
@@ -44,12 +45,41 @@ const sidebars = {
       type: 'category',
       label: 'Using React Redux',
       collapsed: false,
-      items: ['using-react-redux/accessing-store'],
+      items: [
+        'using-react-redux/accessing-store',
+        'using-react-redux/choosing-a-selector-hook',
+      ],
     },
     {
       type: 'category',
       label: 'API Reference',
-      items: ['api/provider', 'api/hooks', 'api/batch'],
+      items: [
+        {
+          type: 'category',
+          label: 'Components',
+          collapsed: false,
+          items: ['api/provider', 'api/SignalProvider'],
+        },
+        {
+          type: 'category',
+          label: 'Hooks',
+          collapsed: false,
+          link: { type: 'doc', id: 'api/hooks' },
+          items: [
+            'api/useSelector',
+            'api/useDispatch',
+            'api/useStore',
+            'api/useSliceTrackedSelector',
+            'api/useSignalSelector',
+          ],
+        },
+        {
+          type: 'category',
+          label: 'Other',
+          collapsed: false,
+          items: ['api/unwrap', 'api/batch'],
+        },
+      ],
     },
     {
       type: 'category',
