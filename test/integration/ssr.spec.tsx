@@ -124,6 +124,25 @@ describe('New v8 serverState behavior', () => {
     vi.restoreAllMocks()
   })
 
+  it('only uses the Provider serverState for components connected to its store', () => {
+    const store = createStore(dataSlice.reducer)
+    const otherStore = createStore(dataSlice.reducer)
+    otherStore.dispatch(increaseCount())
+    const Count = gcbConnector(({ count }: PropsFromRedux) => (
+      <span>{count}</span>
+    ))
+
+    const markup = renderToString(
+      <Provider store={store} serverState={{ ...initialState, count: 2 }}>
+        <Count />
+        <Count store={store} />
+        <Count store={otherStore} />
+      </Provider>,
+    )
+
+    expect(markup).toBe('<span>2</span><span>2</span><span>1</span>')
+  })
+
   it.for([0, false, ''] as const)(
     'uses a falsy serverState value of %s',
     (serverState) => {
