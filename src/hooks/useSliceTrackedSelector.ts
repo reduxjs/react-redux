@@ -130,6 +130,9 @@ function createTracking(
         callback()
       })
       tracking.handle = handle
+      // React can re-subscribe without rendering (<Activity>), and changes
+      // made while disconnected didn't wake this hook.
+      callback()
       return () => {
         handle.disconnect()
         if (tracking.handle === handle) tracking.handle = null

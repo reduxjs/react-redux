@@ -545,6 +545,10 @@ const useSignalSelectorImpl = <S, R>(
         changed = probe(state)
       } catch {
         lastSnapshotState = null
+        // The failed run read paths that weren't recorded, so wake on every
+        // root change until a run succeeds.
+        ungateable = true
+        reregisterCoarse()
         notifyReact?.()
         return 'threw'
       }
@@ -756,6 +760,7 @@ const useSignalSelectorImpl = <S, R>(
         // because evaluating the selector updates lastSnapshotState.
         const missedDispatch = built && store.getState() !== lastSnapshotState
         noteStateRead(store.getState())
+        let missedChange = false
 
         if (!built) {
           // A dispatch may have landed between render (probe) and
@@ -765,7 +770,7 @@ const useSignalSelectorImpl = <S, R>(
           if (state !== probedState) {
             if (isPlainObject(state)) {
               try {
-                probe(state as S & object)
+                missedChange = probe(state as S & object)
               } catch {
                 // The selector threw against the newer state (zombie
                 // window). The deep tier's pendingError handling surfaces
@@ -812,11 +817,10 @@ const useSignalSelectorImpl = <S, R>(
           attachEffect()
           if (missedDispatch && pendingError === null) {
             // The effect's first run only sets up tracking.
-            if (adoptSafely(selectorComputed.get())) {
-              notifyReact()
-            }
+            missedChange = adoptSafely(selectorComputed.get())
           }
         }
+        if (missedChange) onStoreChange()
 
         return () => {
           notifyReact = null
