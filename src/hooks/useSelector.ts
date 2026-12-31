@@ -201,10 +201,9 @@ function useDevModeCheckedSelector<TState, Selected>(
 }
 
 /**
- * Per-hook state, kept in a ref. `value` is the selection most recently
- * returned by any of this hook's snapshot functions. `snapshot` is the
- * snapshot function pair for the current selector, equality function and
- * store; it is replaced whenever one of those changes.
+ * Per-hook state, kept in a ref. `value` is the last committed selection.
+ * `snapshot` is the snapshot function pair for the current selector, equality
+ * function and store, replaced whenever one of those changes.
  */
 interface SelectionCache<TState, Selected> {
   hasValue: boolean
@@ -230,7 +229,7 @@ interface SnapshotFunctions<TState, Selected> {
  * render that React discards (an interrupted transition, a suspended render)
  * never changes what the committed subscription compares against.
  *
- * A new pair compares its first result against the latest selection from
+ * A new pair compares its first result against the committed selection from
  * this hook, so a selector that changes identity every render (an inline
  * arrow function) still returns the previous reference when `equalityFn`
  * says the result is unchanged.
@@ -263,8 +262,6 @@ function createSnapshotFunctions<TState, Selected>(
     // compare again instead of returning the previous selection.
     memoizedState = state
     hasMemo = true
-    cache.hasValue = true
-    cache.value = memoizedSelection
     return memoizedSelection
   }
 
@@ -364,6 +361,12 @@ export function createSelectorHook(
       snapshot.getSnapshot,
       snapshot.getServerSnapshot,
     )
+
+    // A render that suspends must not change what a new selector compares against.
+    React.useEffect(() => {
+      cache.hasValue = true
+      cache.value = selectedState
+    }, [cache, selectedState])
 
     React.useDebugValue(selectedState)
 
