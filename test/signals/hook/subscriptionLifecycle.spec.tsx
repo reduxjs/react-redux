@@ -155,6 +155,37 @@ describe.skipIf(Activity === undefined)(
       })
     }
 
+    it('catches up when revealed without re-rendering the content', () => {
+      const store = makeStore()
+      const selectA = (s: State) => s.a
+      let rerenderContent = () => {}
+      const Content = React.memo(() => {
+        const [, update] = React.useState(0)
+        rerenderContent = () => update((n) => n + 1)
+        return <div data-testid="a">{useSelector(selectA)}</div>
+      })
+      const ui = (mode: 'visible' | 'hidden') => (
+        <Provider store={store}>
+          <ShowB />
+          <Hideable mode={mode}>
+            <Content />
+          </Hideable>
+        </Provider>
+      )
+      const { rerender } = rtl.render(ui('visible'))
+      // React checks the snapshot on reveal only if the last render changed it.
+      rtl.act(() => rerenderContent())
+      rerender(ui('hidden'))
+      actSet(store, { a: 1 })
+      rerender(ui('visible'))
+      // Stock catches up on the next dispatch.
+      if (process.env.TEST_IMPL) expect(text('a')).toBe('1')
+      actSet(store, { b: 1 })
+      expect(text('a')).toBe('1')
+      actSet(store, { a: 2 })
+      expect(text('a')).toBe('2')
+    })
+
     it('shows an update dispatched in the same batch as the reveal', () => {
       const store = makeStore()
       let setMode: (m: 'visible' | 'hidden') => void = () => {}
@@ -681,6 +712,26 @@ describe('errors', () => {
       expect(text('x')).toBe('20')
     },
   )
+
+  it('follows a newly selected item that is added in the same batch', () => {
+    const store = makeStore()
+    const select = (s: State) => s.items[s.id].v
+    const Show = () => <div data-testid="x">{useSelector(select)}</div>
+    rtl.render(
+      <Provider store={store}>
+        <Show />
+      </Provider>,
+    )
+    // The selector throws on the first of these dispatches.
+    actSet(
+      store,
+      { id: 'z' },
+      { items: { ...initialState.items, z: { v: 9 } } },
+    )
+    expect(text('x')).toBe('9')
+    actSet(store, { items: { ...initialState.items, z: { v: 10 } } })
+    expect(text('x')).toBe('10')
+  })
 
   it('shows a selector error in the boundary and still updates other components', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})

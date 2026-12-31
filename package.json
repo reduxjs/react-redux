@@ -32,6 +32,7 @@
     },
     "./signals": {
       "types": "./dist/react-redux-signals.d.ts",
+      "react-server": "./dist/rsc.mjs",
       "import": "./dist/react-redux-signals.mjs",
       "default": "./dist/cjs/signals.js"
     }
