@@ -116,6 +116,50 @@ describe('React', () => {
         expect(committed).toEqual(['A', 'A'])
       })
 
+      it('does not expose a suspended selection when the current selection is frozen', async () => {
+        let suspended = false
+        let showB: () => void = () => {}
+        let freeze: () => void = () => {}
+
+        function Field() {
+          const [field, setField] = useState<'a' | 'b'>('a')
+          const [frozen, setFrozen] = useState(false)
+          showB = () => setField('b')
+          freeze = () => setFrozen(true)
+          const selected = useSelector(
+            fieldSelectors[field],
+            frozen ? () => true : undefined,
+          )
+          if (field === 'b') {
+            suspended = true
+            throw never
+          }
+          return (
+            <div>
+              {field}:{selected}
+            </div>
+          )
+        }
+
+        const { container } = rtl.render(
+          <Provider store={store}>
+            <Suspense fallback="loading">
+              <Field />
+            </Suspense>
+          </Provider>,
+        )
+        await rtl.act(async () => {
+          startTransition(showB)
+        })
+        expect(suspended).toBe(true)
+        expect(container.textContent).toBe('a:A')
+
+        // An urgent update freezes the visible field. The last committed
+        // selection is A, even though the transition has evaluated B.
+        rtl.act(freeze)
+        expect(container.textContent).toBe('a:A')
+      })
+
       it('does not show different store states in siblings when the store changes during a time-sliced transition', async () => {
         const CHILDREN = 12
         const values: number[] = Array.from({ length: CHILDREN }, () => -1)
