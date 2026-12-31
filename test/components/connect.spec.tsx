@@ -5,7 +5,7 @@ import * as rtl from '@testing-library/react'
 import type { Dispatch, ElementType, JSX, MouseEvent, ReactNode } from 'react'
 import React, { Component } from 'react'
 import type { ReactReduxContextValue } from 'react-redux'
-import { Provider as ProviderMock, connect } from 'react-redux'
+import { Provider as ProviderMock, connect, useSelector } from 'react-redux'
 import type {
   Action,
   AnyAction,
@@ -280,15 +280,292 @@ describe('React', () => {
         )
         expect(namedTheComponent).toBe(true)
 
-        // Dispatch again so the subscription path runs a successful update,
-        // which clears `lastThrownError` and prevents the unmount-time rethrow.
-        rtl.act(() => {
-          store.dispatch({ type: 'APPEND', body: 'b' })
-        })
-
         consoleSpy.mockRestore()
 
         vi.unstubAllEnvs()
+      })
+
+      describe('errors thrown while computing child props', () => {
+        interface ItemsState {
+          [id: string]: { name: string }
+        }
+        const itemsReducer = (
+          state: ItemsState = { a: { name: 'A' }, b: { name: 'B' } },
+          action: { type: string; id?: string; name?: string },
+        ): ItemsState => {
+          if (action.type === 'DELETE') {
+            const { [action.id!]: _, ...rest } = state
+            return rest
+          }
+          if (action.type === 'RENAME') {
+            return { ...state, [action.id!]: { name: action.name! } }
+          }
+          return state
+        }
+
+        const onCaught = vi.fn()
+        class ErrorBoundary extends Component<{ children: ReactNode }> {
+          state = { failed: false }
+          static getDerivedStateFromError() {
+            return { failed: true }
+          }
+          componentDidCatch(error: Error) {
+            onCaught(error.message)
+          }
+          render() {
+            return this.state.failed ? 'failed' : this.props.children
+          }
+        }
+
+        const Name = ({ name }: { name: string }) => <>{name}</>
+        const mapName = (state: ItemsState, { id }: { id: string }) => {
+          if (!state[id]) throw new Error(`No item ${id}`)
+          return { name: state[id].name }
+        }
+        const ConnectedName = connect(mapName)(Name)
+
+        beforeEach(() => {
+          onCaught.mockClear()
+          vi.spyOn(console, 'error').mockImplementation(() => {})
+        })
+        afterEach(() => {
+          vi.restoreAllMocks()
+        })
+
+        it('should reach the error boundary when mapState throws after a dispatch', () => {
+          const store = createStore(itemsReducer)
+          const { container } = rtl.render(
+            <ProviderMock store={store}>
+              <ErrorBoundary>
+                <ConnectedName id="a" />
+              </ErrorBoundary>
+            </ProviderMock>,
+          )
+          expect(container).toHaveTextContent('A')
+
+          rtl.act(() => {
+            store.dispatch({ type: 'DELETE', id: 'a' })
+          })
+
+          expect(container).toHaveTextContent('failed')
+          expect(onCaught.mock.calls).toEqual([['No item a']])
+        })
+
+        it('should reach the error boundary when mapState throws for new props', () => {
+          const store = createStore(itemsReducer)
+          const App = ({ id }: { id: string }) => (
+            <ProviderMock store={store}>
+              <ErrorBoundary>
+                <ConnectedName id={id} />
+              </ErrorBoundary>
+            </ProviderMock>
+          )
+          const { container, rerender } = rtl.render(<App id="a" />)
+          expect(container).toHaveTextContent('A')
+
+          rerender(<App id="missing" />)
+
+          expect(container).toHaveTextContent('failed')
+          expect(onCaught.mock.calls).toEqual([['No item missing']])
+        })
+
+        it('should reach the error boundary when mergeProps throws after a dispatch', () => {
+          const store = createStore(itemsReducer)
+          const ConnectedMerged = connect(
+            mapName,
+            null,
+            (stateProps: { name: string }) => {
+              if (stateProps.name === 'bad') throw new Error('Bad name')
+              return stateProps
+            },
+          )(Name)
+          const { container } = rtl.render(
+            <ProviderMock store={store}>
+              <ErrorBoundary>
+                <ConnectedMerged id="a" />
+              </ErrorBoundary>
+            </ProviderMock>,
+          )
+
+          rtl.act(() => {
+            store.dispatch({ type: 'RENAME', id: 'a', name: 'bad' })
+          })
+
+          expect(container).toHaveTextContent('failed')
+          expect(onCaught.mock.calls).toEqual([['Bad name']])
+        })
+
+        it('should reach the error boundary when areStatesEqual throws after a dispatch', () => {
+          const store = createStore(itemsReducer)
+          const ConnectedCompared = connect(
+            (state: ItemsState) => ({ name: state.a?.name ?? 'none' }),
+            null,
+            null,
+            {
+              areStatesEqual: (next: ItemsState, prev: ItemsState) => {
+                if (next !== prev) throw new Error('Bad comparison')
+                return true
+              },
+            },
+          )(Name)
+          const { container } = rtl.render(
+            <ProviderMock store={store}>
+              <ErrorBoundary>
+                <ConnectedCompared />
+              </ErrorBoundary>
+            </ProviderMock>,
+          )
+
+          rtl.act(() => {
+            store.dispatch({ type: 'DELETE', id: 'a' })
+          })
+
+          expect(container).toHaveTextContent('failed')
+          expect(onCaught.mock.calls).toEqual([['Bad comparison']])
+        })
+
+        it('should reach the error boundary when areStatePropsEqual throws after a dispatch', () => {
+          const store = createStore(itemsReducer)
+          const ConnectedCompared = connect(mapName, null, null, {
+            areStatePropsEqual: () => {
+              throw new Error('Bad comparison')
+            },
+          })(Name)
+          const { container } = rtl.render(
+            <ProviderMock store={store}>
+              <ErrorBoundary>
+                <ConnectedCompared id="a" />
+              </ErrorBoundary>
+            </ProviderMock>,
+          )
+
+          rtl.act(() => {
+            store.dispatch({ type: 'RENAME', id: 'a', name: 'A2' })
+          })
+
+          expect(container).toHaveTextContent('failed')
+          expect(onCaught.mock.calls).toEqual([['Bad comparison']])
+        })
+
+        it('should reach the error boundary after an earlier error that did not cause a render', () => {
+          const store = createStore(itemsReducer)
+          let shouldThrow = false
+          const ConnectedOnce = connect((state: ItemsState) => {
+            if (shouldThrow) {
+              shouldThrow = false
+              throw new Error('Once')
+            }
+            if (!state.a) throw new Error('No item a')
+            return { name: state.a.name }
+          })(Name)
+          const { container } = rtl.render(
+            <ProviderMock store={store}>
+              <ErrorBoundary>
+                <ConnectedOnce />
+              </ErrorBoundary>
+            </ProviderMock>,
+          )
+
+          shouldThrow = true
+          rtl.act(() => {
+            store.dispatch({ type: 'RENAME', id: 'b', name: 'B2' })
+          })
+          expect(container).toHaveTextContent('A')
+
+          rtl.act(() => {
+            store.dispatch({ type: 'DELETE', id: 'a' })
+          })
+
+          expect(container).toHaveTextContent('failed')
+          expect(onCaught.mock.calls).toEqual([['No item a']])
+        })
+
+        it('should reach the error boundary when areOwnPropsEqual throws for new props', () => {
+          const store = createStore(itemsReducer)
+          const ConnectedCompared = connect(mapName, null, null, {
+            areOwnPropsEqual: (next: { id: string }, prev: { id: string }) => {
+              if (next.id !== prev.id) throw new Error('Bad comparison')
+              return true
+            },
+          })(Name)
+          const App = ({ id }: { id: string }) => (
+            <ProviderMock store={store}>
+              <ErrorBoundary>
+                <ConnectedCompared id={id} />
+              </ErrorBoundary>
+            </ProviderMock>
+          )
+          const { container, rerender } = rtl.render(<App id="a" />)
+
+          rerender(<App id="b" />)
+
+          expect(container).toHaveTextContent('failed')
+          expect(onCaught.mock.calls).toEqual([['Bad comparison']])
+        })
+
+        it('should not throw when the parent removes the component in the same update', () => {
+          const store = createStore(itemsReducer)
+          const List = () => {
+            const ids = useSelector((state: ItemsState) =>
+              Object.keys(state).join(),
+            )
+            return ids
+              .split(',')
+              .map((id) => <ConnectedName key={id} id={id} />)
+          }
+          const { container } = rtl.render(
+            <ProviderMock store={store}>
+              <ErrorBoundary>
+                <List />
+              </ErrorBoundary>
+            </ProviderMock>,
+          )
+          expect(container).toHaveTextContent('AB')
+
+          rtl.act(() => {
+            store.dispatch({ type: 'DELETE', id: 'a' })
+          })
+
+          expect(container).toHaveTextContent('B')
+          expect(onCaught).not.toHaveBeenCalled()
+        })
+
+        it('should render the latest state when mapState only throws once', () => {
+          const store = createStore(itemsReducer)
+          let shouldThrow = false
+          const seenDispatchProps = new Set<unknown>()
+          const ConnectedOnce = connect(
+            (state: ItemsState) => {
+              if (shouldThrow) {
+                shouldThrow = false
+                throw new Error('Once')
+              }
+              return { name: state.a.name }
+            },
+            (dispatch) => ({ onClick: () => dispatch({ type: 'NOOP' }) }),
+          )(({ name, onClick }: { name: string; onClick: () => void }) => {
+            seenDispatchProps.add(onClick)
+            return <>{name}</>
+          })
+          const { container, unmount } = rtl.render(
+            <ProviderMock store={store}>
+              <ErrorBoundary>
+                <ConnectedOnce />
+              </ErrorBoundary>
+            </ProviderMock>,
+          )
+
+          shouldThrow = true
+          rtl.act(() => {
+            store.dispatch({ type: 'RENAME', id: 'a', name: 'A2' })
+          })
+
+          expect(container).toHaveTextContent('A2')
+          expect(onCaught).not.toHaveBeenCalled()
+          expect(seenDispatchProps.size).toBe(1)
+
+          expect(() => unmount()).not.toThrow()
+        })
       })
 
       it("should retain the store's context", () => {

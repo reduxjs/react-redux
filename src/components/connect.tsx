@@ -126,7 +126,6 @@ function subscribeUpdates(
 
   // Capture values for checking if and when this component unmounts
   let didUnsubscribe = false
-  let lastThrownError: Error | null = null
 
   // We'll run this callback every time a store subscription update propagates to this component
   const checkForUpdates = () => {
@@ -139,7 +138,7 @@ function subscribeUpdates(
     // TODO We're currently calling getState ourselves here, rather than letting `uSES` do it
     const latestStoreState = store.getState()
 
-    let newChildProps, error
+    let newChildProps
     try {
       // Actually run the selector with the most recent store state and wrapper props
       // to determine what the child props should be
@@ -148,8 +147,6 @@ function subscribeUpdates(
         lastWrapperProps.current,
       )
     } catch (e) {
-      error = e
-      lastThrownError = e as Error | null
       if (process.env.NODE_ENV !== 'production') {
         console.error(
           `An error occurred in \`mapStateToProps\` (or a selector) of the \`connect()\`-ed component "${displayName}". ` +
@@ -157,10 +154,9 @@ function subscribeUpdates(
           e,
         )
       }
-    }
-
-    if (!error) {
-      lastThrownError = null
+      // Have React run the selector again, so that the error is thrown while rendering
+      additionalSubscribeListener()
+      return
     }
 
     // If the child props haven't changed, nothing to do here - cascade the subscription update
@@ -195,15 +191,6 @@ function subscribeUpdates(
     didUnsubscribe = true
     subscription.tryUnsubscribe()
     subscription.onStateChange = null
-
-    if (lastThrownError) {
-      // It's possible that we caught an error due to a bad mapState function, but the
-      // parent re-rendered without this component and we're about to unmount.
-      // This shouldn't happen as long as we do top-down subscriptions correctly, but
-      // if we ever do those wrong, this throw will surface the error in our tests.
-      // In that case, throw the error from here so it doesn't get lost.
-      throw lastThrownError
-    }
   }
 
   return unsubscribeWrapper
