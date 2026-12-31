@@ -5,7 +5,10 @@ import {
 } from '@reduxjs/toolkit/query/react'
 import { useDispatch, useSelector, useStore } from '../../src/index'
 import type { UseSelector } from '../../src/index'
-import { createSignalSelectorHook, useSignalSelector } from '../../src/signals'
+import {
+  unstable_createSignalSelectorHook as createSignalSelectorHook,
+  unstable_useSignalSelector as useSignalSelector,
+} from '../../src/signals'
 import type { UseSignalSelector } from '../../src/signals'
 
 type ModuleHooks = NonNullable<

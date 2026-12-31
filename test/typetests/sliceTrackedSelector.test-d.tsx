@@ -5,9 +5,9 @@ import type {
   UseSelector,
 } from 'react-redux'
 import {
-  createSliceTrackedSelectorHook,
+  unstable_createSliceTrackedSelectorHook as createSliceTrackedSelectorHook,
   shallowEqual,
-  useSliceTrackedSelector,
+  unstable_useSliceTrackedSelector as useSliceTrackedSelector,
   useSelector,
 } from 'react-redux'
 import type { RootState } from './counterApp'

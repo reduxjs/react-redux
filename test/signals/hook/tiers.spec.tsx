@@ -20,7 +20,10 @@ import { configureStore } from '@reduxjs/toolkit'
 import * as rtl from '@testing-library/react'
 import React, { useCallback, useState } from 'react'
 import { legacy_createStore as createStore } from 'redux'
-import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
+import {
+  unstable_SignalProvider as SignalProvider,
+  unstable_useSignalSelector as useSignalSelector,
+} from '../../../src/signals/index'
 import { noStabilityCheck, promoteOnFirstHit } from '../helpers/env'
 import { createRegistryCapture } from '../helpers/react'
 import { createCounterSlice } from '../helpers/stores'

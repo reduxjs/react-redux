@@ -905,6 +905,8 @@ const useSignalSelectorImpl = <S, R>(
  * helper for creating a pre-typed version:
  *
  * ```ts
+ * import { unstable_useSignalSelector as useSignalSelector } from 'react-redux'
+ *
  * export const useAppSignalSelector = useSignalSelector.withTypes<RootState>()
  * ```
  */

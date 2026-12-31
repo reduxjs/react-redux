@@ -16,7 +16,10 @@ import {
   useSelector as stockUseSelector,
 } from '../../../src/index'
 import { counters } from '../../../src/signals/counters'
-import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
+import {
+  unstable_SignalProvider as SignalProvider,
+  unstable_useSignalSelector as useSignalSelector,
+} from '../../../src/signals/index'
 
 type UseSel = <S, R>(
   selector: (state: S) => R,

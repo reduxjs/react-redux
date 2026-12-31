@@ -7,7 +7,10 @@ import * as rtl from '@testing-library/react'
 import { legacy_createStore as createStore } from 'redux'
 import { createSelector } from 'reselect'
 import { afterEach, describe, expect, it } from 'vitest'
-import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
+import {
+  unstable_SignalProvider as SignalProvider,
+  unstable_useSignalSelector as useSignalSelector,
+} from '../../../src/signals/index'
 import {
   renderPromotedWithReplace as renderPromoted,
   replaceReducer as reducer,

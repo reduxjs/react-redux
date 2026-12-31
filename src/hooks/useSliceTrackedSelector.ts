@@ -235,14 +235,16 @@ export function createSliceTrackedSelectorHook(
           : equalityFnOrOptions.equalityFn
     if (process.env.NODE_ENV !== 'production') {
       if (!selector) {
-        throw new Error(`You must pass a selector to useSelector`)
+        throw new Error(`You must pass a selector to useSliceTrackedSelector`)
       }
       if (typeof selector !== 'function') {
-        throw new Error(`You must pass a function as a selector to useSelector`)
+        throw new Error(
+          `You must pass a function as a selector to useSliceTrackedSelector`,
+        )
       }
       if (typeof equalityFn !== 'function') {
         throw new Error(
-          `You must pass a function as an equality function to useSelector`,
+          `You must pass a function as an equality function to useSliceTrackedSelector`,
         )
       }
     }
@@ -342,7 +344,7 @@ export function createSliceTrackedSelectorHook(
  *
  * @example
  *
- * import { useSliceTrackedSelector } from 'react-redux'
+ * import { unstable_useSliceTrackedSelector as useSliceTrackedSelector } from 'react-redux'
  *
  * export const useAppSelector = useSliceTrackedSelector.withTypes<RootState>()
  */

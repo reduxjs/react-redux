@@ -19,7 +19,10 @@ import {
   Provider as StockProvider,
   useSelector as useStockSelector,
 } from '../../../src/index'
-import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
+import {
+  unstable_SignalProvider as SignalProvider,
+  unstable_useSignalSelector as useSignalSelector,
+} from '../../../src/signals/index'
 import { ErrorBoundary, replaceReducer } from '../helpers/react'
 
 afterEach(() => {

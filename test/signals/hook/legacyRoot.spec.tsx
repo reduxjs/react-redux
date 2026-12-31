@@ -8,7 +8,10 @@ import React from 'react'
 import type { ReactNode } from 'react'
 import * as ReactDOM from 'react-dom'
 import { legacy_createStore as createStore } from 'redux'
-import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
+import {
+  unstable_SignalProvider as SignalProvider,
+  unstable_useSignalSelector as useSignalSelector,
+} from '../../../src/signals/index'
 import { noStabilityCheck } from '../helpers/env'
 
 const legacyDOM = ReactDOM as unknown as {

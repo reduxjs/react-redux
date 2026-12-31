@@ -9,6 +9,7 @@ import type { ConnectedProps } from 'react-redux'
 import { Provider, connect, useDispatch, useSelector } from 'react-redux'
 
 const IS_REACT_18 = React.version.startsWith('18')
+const IS_SLICE_TRACKED = process.env.TEST_IMPL === 'sliceTracked'
 
 describe('New v8 serverState behavior', () => {
   interface State {
@@ -124,7 +125,9 @@ describe('New v8 serverState behavior', () => {
     vi.restoreAllMocks()
   })
 
-  it.for([0, false, ''] as const)(
+  // Slice tracking wraps the root state in a proxy, so it requires a plain
+  // object root and throws for these primitive server states.
+  it.skipIf(IS_SLICE_TRACKED).for([0, false, ''] as const)(
     'uses a falsy serverState value of %s',
     (serverState) => {
       const store = createStore((state: unknown = 'client') => state)

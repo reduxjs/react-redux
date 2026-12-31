@@ -55,7 +55,10 @@ import { legacy_createStore as createStore } from 'redux'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Provider from '../../../src/components/Provider'
 import { useSelector } from '../../../src/hooks/useSelector'
-import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
+import {
+  unstable_SignalProvider as SignalProvider,
+  unstable_useSignalSelector as useSignalSelector,
+} from '../../../src/signals/index'
 import { useSignalContext } from '../../../src/signals/context'
 import type { PathSignalRegistry } from '../../../src/signals/pathSignalRegistry'
 import type * as SweeperModule from '../../../src/signals/sweeper'

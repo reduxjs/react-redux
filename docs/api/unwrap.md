@@ -10,6 +10,12 @@ description: 'API > unwrap: resolving useSignalSelector tracking proxies to raw 
 
 # `unwrap()`
 
+:::caution Experimental
+
+This API is experimental, and is exported as `unstable_unwrap`. Its name and behavior may change in any release.
+
+:::
+
 ```ts
 const rawValue: T = unwrap(value: T)
 ```
@@ -35,7 +41,10 @@ The raw state object if `value` is a tracking proxy, otherwise `value` itself.
 Inside a `useSignalSelector` selector, nested objects read from `state` are tracking proxies. A proxy is never `===` to the raw object it wraps, so identity comparisons against object references captured _outside_ the current selector run always fail. `unwrap` resolves the proxy so the comparison works:
 
 ```ts
-import { unwrap, useSignalSelector } from 'react-redux'
+import {
+  unstable_unwrap as unwrap,
+  unstable_useSignalSelector as useSignalSelector,
+} from 'react-redux'
 
 const selected = useSignalSelector((state) => {
   // ❌ always false: `item` is a proxy, `currentItem` is a raw object

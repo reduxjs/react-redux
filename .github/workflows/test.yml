@@ -48,6 +48,9 @@ jobs:
       - name: Run test suite against signal hooks
         run: pnpm test:signals
 
+      - name: Run test suite against slice-tracked hook
+        run: pnpm test:sliceTracked
+
       - name: Build
         run: pnpm build
 

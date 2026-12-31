@@ -405,6 +405,6 @@ export const MemoizedCounterComponent = React.memo(CounterComponent)
 
 ## See Also
 
-- [`useSignalSelector`](./useSignalSelector.md): a fine-grained variant of this hook that tracks which parts of the state each selector reads
+- [Choosing a Selector Hook](../using-react-redux/choosing-a-selector-hook.md): how this hook compares with the experimental [`useSliceTrackedSelector`](./useSliceTrackedSelector.md) and [`useSignalSelector`](./useSignalSelector.md)
 - [`useDispatch`](./useDispatch.md) and [`useStore`](./useStore.md): the other core React Redux hooks
 - [Hooks overview](./hooks.md)

@@ -10,6 +10,12 @@ description: 'API > useSignalSelector: fine-grained state selection with automat
 
 # `useSignalSelector()`
 
+:::caution Experimental
+
+This API is experimental, and is exported as `unstable_useSignalSelector`. Its name and behavior may change in any release. [Rename it when you import it](#importing).
+
+:::
+
 ```ts
 const result: Selected = useSignalSelector(
   selector: (state: RootState) => Selected,
@@ -29,7 +35,7 @@ A fine-grained variant of [`useSelector`](./useSelector.md). It reads a value fr
 
 ```jsx
 import React from 'react'
-import { useSignalSelector } from 'react-redux'
+import { unstable_useSignalSelector as useSignalSelector } from 'react-redux'
 
 export const CounterComponent = () => {
   // Re-runs only when `state.counter` changes -
@@ -75,6 +81,19 @@ Both parameters behave exactly as they do in [`useSelector`](./useSelector.md#pa
 
 The [development mode checks](./useSelector.md#development-mode-checks) (`stabilityCheck` and `identityFunctionCheck`) work the same way, and can be configured globally on `<SignalProvider>` or per hook call.
 
+### Importing
+
+Rename the experimental exports when you import them, as the examples on this page do:
+
+```js
+import {
+  unstable_SignalProvider as SignalProvider,
+  unstable_useSignalSelector as useSignalSelector,
+} from 'react-redux'
+```
+
+The React hooks lint rules and the React Compiler recognize hooks by a name that starts with `use`. JSX treats a tag that starts with a lowercase letter, such as `<unstable_SignalProvider>`, as an HTML element, so the provider would not render.
+
 ### Returns
 
 The return value of the selector function. Returned values are always plain Redux state values - the tracking proxies used during selector evaluation never leak into your components (see [Proxies and identity](#proxies-and-identity)).
@@ -93,6 +112,8 @@ Tracking is set up in two steps. A newly mounted hook starts with a lightweight 
 This is the same family of technique used by `proxy-memoize` and by fine-grained reactivity systems like Solid and Vue, applied to Redux state.
 
 ### When to use it
+
+See [Choosing a Selector Hook](../using-react-redux/choosing-a-selector-hook.md) for a comparison with `useSelector` and `useSliceTrackedSelector`.
 
 In short: **you pay a little more at mount and much less per dispatch, unless the selector depends on a whole collection that keeps changing.**
 
@@ -138,7 +159,7 @@ The observable behavior - what your components render, when they re-render, what
 | Constraint                                                                     | Explanation                                                                                                                                                                                                                                                                                                                                                                                                               |
 | :----------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Requires `<SignalProvider>`**                                                | Calling `useSignalSelector` under a plain `<Provider>` throws.                                                                                                                                                                                                                                                                                                                                                            |
-| **The state root must be a plain object**                                      | Path tracking operates on the root object's keys. A root that is not a plain object (a class instance, a primitive, and so on) is not supported: components read the right value on mount but do not update after that. Apps with a non-plain root should use `<Provider>` and `useSelector`.                                                                                                                             |
+| **The state root must be a plain object**                                      | Path tracking operates on the root object's keys. With any other root (a `Map`, a class instance, a primitive), selectors throw or components stop updating after mount. Apps with a non-plain root should use `<Provider>` and `useSelector`.                                                                                                                                                                            |
 | **`state => state` never updates**                                             | A selector that returns the entire root state records no field reads, so no dispatch will ever re-run it. This is already an anti-pattern (`useSelector`'s [identity function check](./useSelector.md#identity-function-state--state-check) warns about it), but with `useSignalSelector` it goes from "wasteful" to "broken": the component will not update. The dev-mode check catches this.                            |
 | **Selectors must not mutate state**                                            | Writing to the state from inside a selector (`state.items.sort()`, `state.foo = 1`, `delete state.bar`) throws a `TypeError` in development explaining which property the selector tried to change. `useSelector` silently allows these writes, which corrupt the store; `useSignalSelector` rejects them because the proxy sees every write. Use non-mutating alternatives (`state.items.slice().sort()`, `toSorted()`). |
 | **Mutations inside `Map`, `Set`, `Date`, and class instances are not tracked** | Only plain objects and arrays get per-field tracking. Other object types are tracked by reference: replacing the instance triggers an update, but reading `myMap.get('key')` does not record a per-entry dependency. Since Redux state should be [immutably updated](https://redux.js.org/style-guide/#do-not-mutate-state) plain data anyway, this mostly matters for state produced by libraries.                       |
@@ -152,7 +173,10 @@ These are behaviors that differ from `useSelector` in ways you might notice, but
 Inside the selector, nested objects you read from `state` are tracking proxies, not the raw state objects. The values are identical; the object identity is not. This matters only for `===` comparisons **inside the selector body** against object references obtained _outside_ the current selector run:
 
 ```ts
-import { unwrap, useSignalSelector } from 'react-redux'
+import {
+  unstable_unwrap as unwrap,
+  unstable_useSignalSelector as useSignalSelector,
+} from 'react-redux'
 
 const selected = useSignalSelector((state) => {
   // ❌ `state.items` entries are proxies; `previouslySavedItem` is raw.
@@ -290,6 +314,7 @@ When the [selector stability check](./useSelector.md#selector-result-stability) 
 
 - **Tracked evaluation costs several times an untracked run.** The payoff is the dispatches where the selector does not run at all. Apps where most dispatches are irrelevant to most components come out well ahead; apps where every dispatch touches state that every component reads gain nothing and pay the diff cost inside each dispatch.
 - **Mounting costs more than with `useSelector`.** Each hook runs its selector with tracking and registers its dependencies when it mounts. In our benchmarks, mounting a 3000-row list took about 20% longer than with `useSelector`, and screen switches up to about 20% longer, while later dispatches were much cheaper.
+- **An inline selector runs a second time when its component re-renders.** An inline selector is a new function on every render. The hook can't tell whether it closes over different values, so it evaluates the new function again, with tracking. `useSelector` does the same, but there the second run is an untracked call. The [React Compiler](https://react.dev/learn/react-compiler) memoizes inline selectors on the values they capture, which removes the second run. Without the compiler, components that re-render often can wrap a selector that closes over props in `useCallback`, or define it outside the component.
 - **Selectors whose result changes on almost every dispatch stay on the lightweight tracking form.** They still skip the dispatches that do not touch their inputs, but each re-run costs more than one under the detailed form.
 - **Array methods track elements by identity, and scan callbacks by column, once a hook uses the detailed tracking form.** Before that, reading an array depends on the array as a whole. `find`, `findLast`, `filter`, and `map` return _raw_ elements, each with a dependency on that element's identity: replacing the element (which any immutable update to it does) re-runs the selector, but the individual fields you read off a returned element are not tracked separately. `slice` also returns raw elements and depends on the array as a whole. Scan callbacks (`find(item => item.done)`, `some`, `every`, `findIndex`, and so on) depend on the one column they read rather than every field of every element. Reads two levels deep inside a callback (`item.meta.done`), and methods that are not overridden (`forEach`, `reduce`, `flatMap`), fall back to depending on the array as a whole - still correct, just coarser. Direct index access (`state.items[0].name`) keeps full field-level precision.
 - **Conditional selectors track only the branch they took.** Dependencies are re-recorded from scratch on every run, so a selector like `state.mode === 'a' ? state.a.x : state.b.y` depends on `mode` and on whichever of `a.x` or `b.y` it read most recently. Switching branches drops the old branch's paths.
@@ -308,7 +333,7 @@ export default defineConfig({
 })
 ```
 
-The explicit names (`useSignalSelector`, `createSignalSelectorHook`, `SignalProvider`, `unwrap`) are also exported from both entry points, so code written against either style keeps working.
+`Provider`, `useSelector` and `createSelectorHook` have no prefix in this entry point, because the alias depends on those names. The explicit names (`unstable_useSignalSelector`, `unstable_createSignalSelectorHook`, `unstable_SignalProvider`, `unstable_unwrap`) are exported from both entry points, so code written against either style keeps working.
 
 Before flipping the alias for a whole app, audit for the patterns listed above - particularly selectors returning the root state, identity comparisons against captured references inside selectors, and in-place reads of `Map`/`Set`/class-instance state.
 
@@ -319,8 +344,8 @@ Before flipping the alias for a whole app, audit for the patterns listed above -
 ```ts
 import { createContext } from 'react'
 import {
-  createSignalSelectorHook,
-  SignalProvider,
+  unstable_createSignalSelectorHook as createSignalSelectorHook,
+  unstable_SignalProvider as SignalProvider,
   type ReactReduxContextValue,
 } from 'react-redux'
 
@@ -339,3 +364,4 @@ export const useMySelector = createSignalSelectorHook(MyContext)
 - [`SignalProvider`](./SignalProvider.md): required to use this hook
 - [`unwrap`](./unwrap.md): resolving tracking proxies for identity comparisons
 - [`useSelector`](./useSelector.md): the standard selector hook this one mirrors
+- [`useSliceTrackedSelector`](./useSliceTrackedSelector.md): tracks top-level state keys only, and works under `<Provider>`

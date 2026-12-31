@@ -25,7 +25,10 @@ import React from 'react'
 import type { Reducer, Store } from 'redux'
 import { legacy_createStore as createStore } from 'redux'
 import { describe, expect, it, vi } from 'vitest'
-import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
+import {
+  unstable_SignalProvider as SignalProvider,
+  unstable_useSignalSelector as useSignalSelector,
+} from '../../../src/signals/index'
 import { createTrackingProxy } from '../../../src/signals/trackingProxy'
 import { createRegistry } from '../helpers/registry'
 

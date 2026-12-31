@@ -7,7 +7,10 @@ import {
   createSlice,
   type PayloadAction,
 } from '@reduxjs/toolkit'
-import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
+import {
+  unstable_SignalProvider as SignalProvider,
+  unstable_useSignalSelector as useSignalSelector,
+} from '../../../src/signals/index'
 import { promoteOnFirstHit } from '../helpers/env'
 import { ErrorBoundary } from '../helpers/react'
 

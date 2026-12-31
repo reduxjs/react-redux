@@ -51,13 +51,15 @@ const IS_REACT_18 = React.version.startsWith('18')
 /**
  * Which implementation `react-redux` was aliased to (see
  * `vitest.config.mts` and `test/entries/`). Only a couple of tests here
- * need to know: the ones that assert on stock's `Subscription` chain,
- * which the signal implementation does not use at all — it propagates
+ * need to know: the ones that assert on stock's `Subscription` chain.
+ * The signal implementation does not use it at all — it propagates
  * through the Provider's single store subscription and the signal graph
- * instead, so no per-component listener ever joins that chain. Those
- * tests assert a mechanism, not observable behavior.
+ * instead, so no per-component listener ever joins that chain. Slice
+ * tracking adds one listener per Provider, shared by all of its hooks.
+ * Those tests assert a mechanism, not observable behavior.
  */
 const IS_SIGNALS = process.env.TEST_IMPL === 'signals'
+const IS_SLICE_TRACKED = process.env.TEST_IMPL === 'sliceTracked'
 
 describe('React', () => {
   describe('hooks', () => {
@@ -162,38 +164,45 @@ describe('React', () => {
           expect(renderedItems).toEqual([1, 2])
         })
 
-        it.skipIf(IS_SIGNALS)('subscribes to the store synchronously', () => {
-          let appSubscription: Subscription | null = null
+        // Counts one Provider listener per hook. Slice tracking shares one
+        // listener between all of its hooks, so the count differs by design.
+        it.skipIf(IS_SIGNALS || IS_SLICE_TRACKED)(
+          'subscribes to the store synchronously',
+          () => {
+            let appSubscription: Subscription | null = null
 
-          const Child = () => {
-            const count = useNormalSelector((s) => s.count)
-            return <div>{count}</div>
-          }
+            const Child = () => {
+              const count = useNormalSelector((s) => s.count)
+              return <div>{count}</div>
+            }
 
-          const Parent = () => {
-            const contextVal = useContext(ReactReduxContext)
-            appSubscription = contextVal && contextVal.subscription
-            const count = useNormalSelector((s) => s.count)
-            return count === 1 ? <Child /> : null
-          }
+            const Parent = () => {
+              const contextVal = useContext(ReactReduxContext)
+              appSubscription = contextVal && contextVal.subscription
+              const count = useNormalSelector((s) => s.count)
+              return count === 1 ? <Child /> : null
+            }
 
-          rtl.render(
-            <ProviderMock store={normalStore}>
-              <Parent />
-            </ProviderMock>,
-          )
-          // Parent component only
-          expect(appSubscription!.getListeners().get().length).toBe(1)
+            rtl.render(
+              <ProviderMock store={normalStore}>
+                <Parent />
+              </ProviderMock>,
+            )
+            // Parent component only
+            expect(appSubscription!.getListeners().get().length).toBe(1)
 
-          rtl.act(() => {
-            normalStore.dispatch({ type: '' })
-          })
+            rtl.act(() => {
+              normalStore.dispatch({ type: '' })
+            })
 
-          // Parent component + 1 child component
-          expect(appSubscription!.getListeners().get().length).toBe(2)
-        })
+            // Parent component + 1 child component
+            expect(appSubscription!.getListeners().get().length).toBe(2)
+          },
+        )
 
-        it.skipIf(IS_SIGNALS)(
+        // Same as above: slice tracking keeps its one shared listener until the
+        // last hook unmounts, so unmounting one hook doesn't lower the count.
+        it.skipIf(IS_SIGNALS || IS_SLICE_TRACKED)(
           'unsubscribes when the component is unmounted',
           () => {
             let appSubscription: Subscription | null = null

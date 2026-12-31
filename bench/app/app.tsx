@@ -31,8 +31,11 @@ Object.assign(globalThis, { window: dom.window, document: dom.window.document })
 const React = await import('react')
 const { flushSync } = await import('react-dom')
 const { createRoot } = await import('react-dom/client')
-const { Provider, useSelector, useSliceTrackedSelector } =
-  await import('../../src/index')
+const {
+  Provider,
+  useSelector,
+  unstable_useSliceTrackedSelector: useSliceTrackedSelector,
+} = await import('../../src/index')
 
 const useAppSelector = (
   hookName === 'tracked' ? useSliceTrackedSelector : useSelector

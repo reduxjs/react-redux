@@ -30,7 +30,10 @@ import { configureStore, createSlice } from '@reduxjs/toolkit'
 import * as rtl from '@testing-library/react'
 import React, { StrictMode, Suspense, startTransition, useState } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { SignalProvider, useSignalSelector } from '../../../src/signals/index'
+import {
+  unstable_SignalProvider as SignalProvider,
+  unstable_useSignalSelector as useSignalSelector,
+} from '../../../src/signals/index'
 import { noStabilityCheck } from '../helpers/env'
 import { createRegistryCapture } from '../helpers/react'
 import { EMPTY_STATS } from '../helpers/registry'

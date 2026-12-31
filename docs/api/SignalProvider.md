@@ -10,6 +10,12 @@ description: 'API > SignalProvider: a drop-in replacement for Provider that enab
 
 # `SignalProvider`
 
+:::caution Experimental
+
+This API is experimental, and is exported as `unstable_SignalProvider`. Its name and behavior may change in any release. [Rename it when you import it](./useSignalSelector.md#importing): JSX treats a tag that starts with a lowercase letter as an HTML element.
+
+:::
+
 _added in v9.4.0_
 
 `<SignalProvider>` is a drop-in replacement for [`<Provider>`](./Provider.md) that enables fine-grained, signal-based state tracking for the [`useSignalSelector`](./useSignalSelector.md) hook.
@@ -17,7 +23,7 @@ _added in v9.4.0_
 Like `<Provider>`, it makes the Redux `store` available to any nested components. In addition, it maintains an internal graph of "path signals" that represent individual fields within the Redux state. On every dispatch, it diffs the previous and next state, and updates only the signals for the fields that actually changed. `useSignalSelector` uses that graph to re-run selectors only when a field they actually read has changed.
 
 ```jsx
-import { SignalProvider } from 'react-redux'
+import { unstable_SignalProvider as SignalProvider } from 'react-redux'
 
 const store = createStore(rootReducer)
 

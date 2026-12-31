@@ -18,9 +18,9 @@ import { Provider, useSelector } from 'react-redux'
 import { legacy_createStore as createStore } from 'redux'
 import { beforeEach, describe, it, expect, vi } from 'vitest'
 import {
-  SignalProvider,
-  unwrap,
-  useSignalSelector,
+  unstable_SignalProvider as SignalProvider,
+  unstable_unwrap as unwrap,
+  unstable_useSignalSelector as useSignalSelector,
 } from '../../src/signals/index'
 import { noStabilityCheck, promoteOnFirstHit } from './helpers/env'
 import { promoteToDeepTier, renderSignalSelector } from './helpers/react'

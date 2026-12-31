@@ -12,9 +12,9 @@ import type { ReactReduxContextValue } from '../../../src/components/Context'
 import Provider from '../../../src/components/Provider'
 import * as mainEntry from '../../../src/index'
 import {
-  createSignalSelectorHook,
-  SignalProvider,
-  useSignalSelector,
+  unstable_createSignalSelectorHook as createSignalSelectorHook,
+  unstable_SignalProvider as SignalProvider,
+  unstable_useSignalSelector as useSignalSelector,
 } from '../../../src/signals/index'
 import { makeCounterStore } from '../helpers/stores'
 
@@ -32,7 +32,9 @@ afterEach(() => {
 
 describe('createSignalSelectorHook', () => {
   it('is exported from the main entry', () => {
-    expect(mainEntry.createSignalSelectorHook).toBe(createSignalSelectorHook)
+    expect(mainEntry.unstable_createSignalSelectorHook).toBe(
+      createSignalSelectorHook,
+    )
   })
 
   it('reads from the store provided through the custom context', () => {
