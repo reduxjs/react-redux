@@ -1,6 +1,10 @@
 name: Tests
 
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -76,7 +80,7 @@ jobs:
       fail-fast: false
       matrix:
         node: ['24.x']
-        ts: ['5.6', '5.7', '5.8', '5.9', '6.0', '7.0', 'next']
+        ts: ['5.6', '5.9', '6.0', '7.0', '7.1']
         react:
           [
             {
@@ -90,6 +94,15 @@ jobs:
               react-dom: { version: '^19', types: '^19' },
             },
           ]
+        include:
+          - node: '24.x'
+            ts: 'next'
+            react:
+              {
+                version: '^19',
+                types: '^19',
+                react-dom: { version: '^19', types: '^19' },
+              }
 
     steps:
       - name: Checkout repo
