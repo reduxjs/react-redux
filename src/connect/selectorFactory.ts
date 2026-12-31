@@ -151,9 +151,25 @@ function pureFinalPropsSelectorFactory<
     nextState: State,
     nextOwnProps: TOwnProps,
   ) {
-    return hasRunAtLeastOnce
-      ? handleSubsequentCalls(nextState, nextOwnProps)
-      : handleFirstCall(nextState, nextOwnProps)
+    if (!hasRunAtLeastOnce) return handleFirstCall(nextState, nextOwnProps)
+
+    const prevState = state
+    const prevOwnProps = ownProps
+    const prevStateProps = stateProps
+    const prevDispatchProps = dispatchProps
+    const prevMergedProps = mergedProps
+    try {
+      return handleSubsequentCalls(nextState, nextOwnProps)
+    } catch (err) {
+      // React retries a render that threw. Restore the last result, so the
+      // retry throws again instead of finding no changes and hiding the error.
+      state = prevState
+      ownProps = prevOwnProps
+      stateProps = prevStateProps
+      dispatchProps = prevDispatchProps
+      mergedProps = prevMergedProps
+      throw err
+    }
   }
 }
 
