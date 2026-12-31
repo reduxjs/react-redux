@@ -1,0 +1,19 @@
+{
+  "surfaces": {
+    "tooling": [
+      "^(\\.github|scripts|docs|examples)/",
+      "(^|/)[^/]*\\.config\\.[cm]?[jt]s$"
+    ]
+  },
+  "extraExcludes": ["pnpm-lock.yaml", "__snapshots__/", "/dist/"],
+  "post": {
+    "minSeverity": "should-fix"
+  },
+  "instructions": [
+    "This is React-Redux, the official React bindings for Redux, published as react-redux. Everything exported from src/index.ts, including types, is public API used by many apps. src/index-rsc.ts must export the same names for React Server Components.",
+    "Report breaking changes to exported runtime behavior or types, and added runtime cost or bundle size in useSelector, connect and Provider, which nearly every app uses.",
+    "Bugs here usually involve subscription order (ancestors update before descendants), subscription cleanup, render vs. effect timing, StrictMode double effects, concurrent rendering, server rendering, and selector and reference stability. React 18 and 19 are both supported.",
+    "Already covered, do not report: formatting (oxfmt), lint rules (oxlint), and type errors (tsc and type tests run in CI).",
+    "Review environment: no network access. Do not try to install packages or fetch URLs."
+  ]
+}

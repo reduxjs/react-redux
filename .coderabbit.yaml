@@ -1,0 +1,87 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+
+reviews:
+  profile: chill
+  high_level_summary: false
+  review_status: true
+  collapse_walkthrough: true
+  changed_files_summary: true
+  sequence_diagrams: false
+  estimate_code_review_effort: false
+  assess_linked_issues: true
+  related_issues: false
+  related_prs: false
+  suggested_labels: false
+  auto_apply_labels: false
+  suggested_reviewers: false
+  auto_assign_reviewers: false
+  in_progress_fortune: false
+  poem: false
+
+  path_filters:
+    - '!**/pnpm-lock.yaml'
+    - '!**/*.snap'
+    - '!**/__snapshots__/**'
+    - '!**/dist/**'
+
+  path_instructions:
+    - path: 'src/**'
+      instructions: |
+        Published library code. Every symbol and type exported from src/index.ts
+        is public API. Flag breaking changes to runtime behavior or to exported
+        types, and added runtime cost or bundle size in useSelector, connect and
+        Provider, which nearly every app uses.
+        Focus on subscription order (ancestors update before descendants),
+        subscription cleanup, render vs. effect timing, StrictMode double
+        effects, concurrent rendering, server rendering, and selector and
+        reference stability. React 18 and 19 are both supported.
+        oxlint, oxfmt and tsc already run in CI: do not report formatting,
+        lint, or plain type errors.
+    - path: 'test/**/*.{spec,test}.{ts,tsx}'
+      instructions: |
+        Tests run under Vitest. Flag tests that can pass without exercising the
+        behavior they name, and timing-dependent assertions without fake timers
+        or waitFor.
+    - path: 'test/typetests/**'
+      instructions: |
+        Type tests using expectTypeOf. Flag assertions that would still pass if
+        the type under test were `any`.
+    - path: 'docs/**'
+      instructions: |
+        User-facing documentation. Check that code samples match the current
+        API. Do not comment on prose style.
+
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true
+    base_branches:
+      - '.*'
+    ignore_usernames:
+      - 'dependabot[bot]'
+      - 'renovate[bot]'
+
+  finishing_touches:
+    docstrings:
+      enabled: false
+    unit_tests:
+      enabled: false
+
+  pre_merge_checks:
+    docstrings:
+      mode: 'off'
+    title:
+      mode: 'off'
+    description:
+      mode: 'off'
+    issue_assessment:
+      mode: 'off'
+
+  tools:
+    eslint:
+      enabled: false
+    biome:
+      enabled: false
+    languagetool:
+      enabled: false
