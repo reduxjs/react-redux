@@ -712,9 +712,7 @@ describe('useSignalSelector', () => {
 
       expect(() => {
         rtl.render(<Comp />)
-      }).toThrow(
-        'unstable_useSignalSelector must be used within an unstable_SignalProvider',
-      )
+      }).toThrow('useSignalSelector must be used within a <SignalProvider>')
     })
   })
 

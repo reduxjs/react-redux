@@ -194,7 +194,7 @@ describe('dev-mode argument validation', () => {
 
   it('throws if no selector is passed', () => {
     expect(() => renderWith(() => (useSignalSelector as any)())).toThrow(
-      /You must pass a selector to unstable_useSignalSelector/,
+      /You must pass a selector to useSignalSelector/,
     )
   })
 

@@ -140,7 +140,7 @@ describe('createSignalSelectorHook', () => {
           <Display />
         </SignalProvider>,
       ),
-    ).toThrow(/must be used within an unstable_SignalProvider/)
+    ).toThrow(/must be used within a <SignalProvider>/)
   })
 
   it('throws when the custom context was filled by a regular <Provider>', () => {
@@ -157,7 +157,7 @@ describe('createSignalSelectorHook', () => {
           <Display />
         </Provider>,
       ),
-    ).toThrow(/not a regular Provider/)
+    ).toThrow(/not a regular <Provider>/)
   })
 
   it('factory with no arguments creates an independent hook bound to the default context', () => {

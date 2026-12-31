@@ -235,18 +235,16 @@ export function createSliceTrackedSelectorHook(
           : equalityFnOrOptions.equalityFn
     if (process.env.NODE_ENV !== 'production') {
       if (!selector) {
-        throw new Error(
-          `You must pass a selector to unstable_useSliceTrackedSelector`,
-        )
+        throw new Error(`You must pass a selector to useSliceTrackedSelector`)
       }
       if (typeof selector !== 'function') {
         throw new Error(
-          `You must pass a function as a selector to unstable_useSliceTrackedSelector`,
+          `You must pass a function as a selector to useSliceTrackedSelector`,
         )
       }
       if (typeof equalityFn !== 'function') {
         throw new Error(
-          `You must pass a function as an equality function to unstable_useSliceTrackedSelector`,
+          `You must pass a function as an equality function to useSliceTrackedSelector`,
         )
       }
     }
@@ -260,7 +258,7 @@ export function createSliceTrackedSelectorHook(
         hasCheckedRootState = true
         if (!isPlainObject(store.getState())) {
           warning(
-            'unstable_useSliceTrackedSelector requires the root state to be a plain object. ' +
+            'useSliceTrackedSelector requires the root state to be a plain object. ' +
               'Other root values are not supported: use useSelector instead.',
           )
         }
