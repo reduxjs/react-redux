@@ -25,7 +25,12 @@ function createListenerCollection() {
     notify() {
       // Snapshot the listeners first, so that listeners subscribed during
       // this notification are not called until the next one.
-      const listeners = this.get()
+      const listeners: Listener[] = []
+      let listener = first
+      while (listener) {
+        listeners.push(listener)
+        listener = listener.next
+      }
       batch(() => {
         listeners.forEach((listener) => listener.callback())
       })
