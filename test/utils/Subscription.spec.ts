@@ -34,6 +34,21 @@ describe('Subscription', () => {
     expect(notifications).toEqual(['child1', 'child2', 'child3', 'child4'])
   })
 
+  it('listeners subscribed during notification are not called until the next notification', () => {
+    const child1 = createSubscription(store, parent)
+    child1.onStateChange = () => {
+      notifications.push('child1')
+      subscribeChild('child2')
+    }
+    child1.trySubscribe()
+
+    parent.notifyNestedSubs()
+    expect(notifications).toEqual(['child1'])
+
+    parent.notifyNestedSubs()
+    expect(notifications).toEqual(['child1', 'child1', 'child2'])
+  })
+
   it('listeners can be unsubscribed', () => {
     const child1 = subscribeChild('child1')
     const child2 = subscribeChild('child2')
